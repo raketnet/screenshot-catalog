@@ -24,7 +24,7 @@ import java.util.function.Function;
  * tryStartScan() returns started=false if a scan is already running,
  * rather than silently queuing or racing.
  */
-public class ScreenshotScanCoordinator {
+public class ScreenshotScanCoordinator implements AutoCloseable {
 
     public enum Status { IDLE, RUNNING, COMPLETED, FAILED }
 
@@ -63,7 +63,8 @@ public class ScreenshotScanCoordinator {
         this.scanService = scanService;
     }
 
-    public StartResult tryStartScan(Path rootPath) {
+    public synchronized StartResult tryStartScan(Path rootPath) {
+        if (executor.isShutdown()) return new StartResult(false, "Scan coordinator is shutting down", null, null);
         if (!running.compareAndSet(false, true)) {
             return new StartResult(false, "A scan is already in progress - check GET /api/scan/status.", null, null);
         }
@@ -122,6 +123,24 @@ public class ScreenshotScanCoordinator {
         });
 
         return new StartResult(true, null, scanId, completion);
+    }
+
+    @Override
+    public void close() {
+        synchronized (this) {
+            executor.shutdown();
+        }
+        try {
+            if (!executor.awaitTermination(5, java.util.concurrent.TimeUnit.SECONDS)) {
+                executor.shutdownNow();
+                if (!executor.awaitTermination(5, java.util.concurrent.TimeUnit.SECONDS)) {
+                    System.err.println("Scan worker did not terminate within shutdown budget");
+                }
+            }
+        } catch (InterruptedException e) {
+            executor.shutdownNow();
+            Thread.currentThread().interrupt();
+        }
     }
 
     public ProgressSnapshot currentStatus() {

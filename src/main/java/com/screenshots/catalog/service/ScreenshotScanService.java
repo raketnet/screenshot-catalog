@@ -134,6 +134,7 @@ public class ScreenshotScanService {
             }
             try (Stream<Path> releaseEntries = Files.list(canonicalRoot)) {
                 for (Path releaseDir : realDirectories(releaseEntries, "release", state.warnings)) {
+                    checkInterrupted();
                     String releaseName = stripReleasePrefix(releaseDir.getFileName().toString());
                     log("Release '" + releaseName + "'");
                     if (progress != null) progress.onRelease(releaseName);
@@ -142,6 +143,7 @@ public class ScreenshotScanService {
 
                     try (Stream<Path> componentEntries = Files.list(releaseDir)) {
                         for (Path componentDir : realDirectories(componentEntries, "component", state.warnings)) {
+                            checkInterrupted();
                             String componentName = componentDir.getFileName().toString();
                             log("  Component '" + componentName + "'");
                             if (progress != null) progress.onComponent(releaseName, componentName);
@@ -200,6 +202,7 @@ public class ScreenshotScanService {
                 }
             }
 
+            checkInterrupted();
             int removedMissing;
             try {
                 removedMissing = session.atomic(() -> session.pruneDataset(canonicalRoot, state.scannedFilePaths));
@@ -234,18 +237,24 @@ public class ScreenshotScanService {
 
     /** Imports every file in imageFiles into windowId, updating state's counters/log as it goes. @return how many were successfully imported. */
     private int importImages(ScreenshotRepository.ScanSession session, long windowId, List<Path> imageFiles,
-                              ScanState state, ScanProgressSink progress) {
+                              ScanState state, ScanProgressSink progress) throws IOException {
         int importedHere = 0;
         for (Path file : imageFiles) {
+            checkInterrupted();
             state.scanned++;
             state.scannedFilePaths.add(file.toAbsolutePath().normalize().toString());
             try {
                 boolean existedBefore = session.findByFilePath(file.toAbsolutePath().toString()).isPresent();
-                Screenshot s = session.atomic(() -> importFile(session, windowId, file));
+                Screenshot s = session.atomic(() -> {
+                    Screenshot imported = importFile(session, windowId, file);
+                    checkInterrupted();
+                    return imported;
+                });
                 state.imported++;
                 importedHere++;
                 log("      %s %s".formatted(existedBefore ? "~ updated" : "+ new    ", s.fileName()));
             } catch (Exception e) {
+                checkInterrupted();
                 state.skipped++;
                 String msg = "Skipped (could not import %s: %s)".formatted(file, e.getMessage());
                 state.warnings.add(msg);
@@ -257,6 +266,10 @@ public class ScreenshotScanService {
             }
         }
         return importedHere;
+    }
+
+    private static void checkInterrupted() throws java.io.InterruptedIOException {
+        if (Thread.currentThread().isInterrupted()) throw new java.io.InterruptedIOException("Scan interrupted during shutdown");
     }
 
     private Screenshot importFile(ScreenshotRepository.ScanSession session, long windowId, Path file) throws IOException, NoSuchAlgorithmException {

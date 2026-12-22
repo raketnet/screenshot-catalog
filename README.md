@@ -323,6 +323,8 @@ What's actually enforced, and why each exists:
 
 ## Design notes
 
+- Stop the local application with Ctrl+C. The scan coordinator stops accepting new work, allows an active scan up to five seconds to finish, then requests interruption and waits up to another five seconds. Interrupted scans preserve previously committed files and skip final cleanup if interruption is observed before cleanup. Blocking filesystem or image decoder operations may not respond immediately to interruption. JDBC connections remain scoped to their operation; the H2 data source does not own a connection pool.
+
 - One canonical repository root per H2 database (V6). A legacy database adopts its root on the first scan only if all existing indexed paths fall inside it. Another root is rejected; use a separate `SCREENSHOT_DB_URL` for another dataset or when moving a dataset. After a completed traversal, missing screenshot files are pruned even when an entire window or release directory disappeared. Empty hierarchy entries are retained intentionally; screenshot bytes on disk are never deleted. Avoid scanning temporarily disconnected or incompletely mounted datasets.
 
 - Each screenshot import and final cleanup batch runs in its own JDBC transaction using the existing scan connection. Failed imports roll back screenshot and metadata updates together. Successfully committed files remain visible during a scan; the entire dataset is not a single atomic snapshot. Scans have a unique ID, returned in the `X-Scan-Id` response header and progress JSON. Synchronous requests wait for their own scan result rather than the mutable latest status.

@@ -122,7 +122,14 @@ public class App {
         com.screenshots.catalog.api.ReviewController.register(app, queryService);
         com.screenshots.catalog.api.ImageController.register(app, queryService, repository, thumbnailService, fileAccess);
 
-        app.start(config.bindHost(), config.port());
+        app.events(events -> events.serverStopping(scanCoordinator::close));
+        try {
+            app.start(config.bindHost(), config.port());
+        } catch (RuntimeException | Error failure) {
+            scanCoordinator.close();
+            throw failure;
+        }
+        Runtime.getRuntime().addShutdownHook(new Thread(app::stop, "catalog-shutdown"));
         System.out.println("Screenshot Catalog running on http://localhost:" + config.port());
         System.out.println("Contact Sheet UI:       http://localhost:" + config.port() + "/");
         System.out.println("Swagger UI:             http://localhost:" + config.port() + "/swagger-ui.html");
