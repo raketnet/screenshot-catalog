@@ -36,6 +36,21 @@ import java.util.Optional;
 
 public class App {
 
+    private static final java.util.concurrent.Semaphore IMAGE_WORK = new java.util.concurrent.Semaphore(2, true);
+
+    private static void imageWork(io.javalin.http.Context ctx, io.javalin.http.Handler handler) throws Exception {
+        if (!IMAGE_WORK.tryAcquire()) {
+            ctx.header("Retry-After", "1");
+            ctx.status(503).json(new ErrorResponse("Image processing is busy - retry shortly"));
+            return;
+        }
+        try {
+            handler.handle(ctx);
+        } finally {
+            IMAGE_WORK.release();
+        }
+    }
+
     private static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
     public static void main(String[] args) {
@@ -115,6 +130,8 @@ public class App {
         app.before("/api/diff", ctx -> enforceRateLimit(ctx, rateLimiter));
         app.before("/api/diff/image", ctx -> enforceRateLimit(ctx, rateLimiter));
         app.before("/api/scan", ctx -> enforceRateLimit(ctx, rateLimiter));
+        app.before("/api/compare/releases", ctx -> enforceRateLimit(ctx, rateLimiter));
+        app.before("/api/reports/release", ctx -> enforceRateLimit(ctx, rateLimiter));
 
         // Safety net for anything that escapes the explicit try/catch blocks below - log full
         // details server-side, but don't hand a stack trace to the client.
@@ -258,22 +275,22 @@ public class App {
         // the automatic release report. `changes` is paginated (default 200/page, capped 1000). If `status`
         // is given (pending/approved/rejected), both the list and the summary counts are narrowed to just
         // that status - "?status=pending" gives an accurate "what's left to review" picture.
-        app.get("/api/compare/releases", ctx -> {
-            String from = ctx.queryParam("from");
-            String to = ctx.queryParam("to");
+        app.get("/api/compare/releases", ctx -> imageWork(ctx, work -> {
+            String from = work.queryParam("from");
+            String to = work.queryParam("to");
             if (from == null || to == null) {
-                ctx.status(400).json(new ErrorResponse("from and to query params are required"));
+                work.status(400).json(new ErrorResponse("from and to query params are required"));
                 return;
             }
-            int limit = clamp(Optional.ofNullable(parseInt(ctx.queryParam("limit"))).orElse(200), 1, 1000);
-            int offset = Math.max(Optional.ofNullable(parseInt(ctx.queryParam("offset"))).orElse(0), 0);
-            ChangeStatus statusFilter = parseChangeStatus(ctx.queryParam("status"));
-            if (ctx.queryParam("status") != null && statusFilter == null) {
-                ctx.status(400).json(new ErrorResponse("status must be one of PENDING, APPROVED, REJECTED"));
+            int limit = clamp(Optional.ofNullable(parseInt(work.queryParam("limit"))).orElse(200), 1, 1000);
+            int offset = Math.max(Optional.ofNullable(parseInt(work.queryParam("offset"))).orElse(0), 0);
+            ChangeStatus statusFilter = parseChangeStatus(work.queryParam("status"));
+            if (work.queryParam("status") != null && statusFilter == null) {
+                work.status(400).json(new ErrorResponse("status must be one of PENDING, APPROVED, REJECTED"));
                 return;
             }
-            ctx.json(queryService.compareReleases(from, to, statusFilter, limit, offset));
-        });
+            work.json(queryService.compareReleases(from, to, statusFilter, limit, offset));
+        }));
 
         // POST /api/changes/status {leftId, rightId, status, note?, acknowledgedBy?} - record a human
         // review decision on a screenshot pair (approve as intentional, or reject as a real regression).
@@ -315,74 +332,74 @@ public class App {
         // GET /api/reports/release?from=24.1&to=24.2[&download=1] - the same comparison, rendered as a
         // standalone printable/shareable HTML page instead of JSON. Includes a Print/Save-as-PDF button
         // (browser-native print-to-PDF, not server-side PDF generation).
-        app.get("/api/reports/release", ctx -> {
-            String from = ctx.queryParam("from");
-            String to = ctx.queryParam("to");
+        app.get("/api/reports/release", ctx -> imageWork(ctx, work -> {
+            String from = work.queryParam("from");
+            String to = work.queryParam("to");
             if (from == null || to == null) {
-                ctx.status(400).json(new ErrorResponse("from and to query params are required"));
+                work.status(400).json(new ErrorResponse("from and to query params are required"));
                 return;
             }
             var report = queryService.buildReleaseReport(from, to);
             // Whatever key authenticated this request (header or query) gets echoed into the
             // report's own image/diff links, so they still work when the report is opened later.
-            String effectiveKey = ctx.header("X-API-Key") != null ? ctx.header("X-API-Key") : ctx.queryParam("key");
+            String effectiveKey = work.header("X-API-Key") != null ? work.header("X-API-Key") : work.queryParam("key");
             String html = ReleaseReportRenderer.render(report, effectiveKey);
-            ctx.contentType("text/html");
-            if (ctx.queryParam("download") != null) {
-                ctx.header("Content-Disposition",
+            work.contentType("text/html");
+            if (work.queryParam("download") != null) {
+                work.header("Content-Disposition",
                         "attachment; filename=\"release-report-" + from + "-to-" + to + ".html\"");
             }
-            ctx.result(html);
-        });
+            work.result(html);
+        }));
 
-        app.get("/api/diff", ctx -> {
-            Long leftId = parseLong(ctx.queryParam("leftId"));
-            Long rightId = parseLong(ctx.queryParam("rightId"));
+        app.get("/api/diff", ctx -> imageWork(ctx, work -> {
+            Long leftId = parseLong(work.queryParam("leftId"));
+            Long rightId = parseLong(work.queryParam("rightId"));
             if (leftId == null || rightId == null) {
-                ctx.status(400).json(new ErrorResponse("leftId and rightId query params are required"));
+                work.status(400).json(new ErrorResponse("leftId and rightId query params are required"));
                 return;
             }
             Optional<Screenshot> left = repository.findById(leftId);
             Optional<Screenshot> right = repository.findById(rightId);
             if (left.isEmpty() || right.isEmpty()) {
-                ctx.status(404).json(new ErrorResponse("leftId and/or rightId do not exist in the catalog"));
+                work.status(404).json(new ErrorResponse("leftId and/or rightId do not exist in the catalog"));
                 return;
             }
             try {
-                ctx.json(queryService.diff(left.get(), right.get()));
+                work.json(queryService.diff(left.get(), right.get()));
             } catch (IOException e) {
-                ctx.status(400).json(new ErrorResponse("Could not compute diff: " + e.getMessage()));
+                work.status(400).json(new ErrorResponse("Could not compute diff: " + e.getMessage()));
             }
-        });
+        }));
 
-        app.get("/api/diff/image", ctx -> {
-            Long leftId = parseLong(ctx.queryParam("leftId"));
-            Long rightId = parseLong(ctx.queryParam("rightId"));
+        app.get("/api/diff/image", ctx -> imageWork(ctx, work -> {
+            Long leftId = parseLong(work.queryParam("leftId"));
+            Long rightId = parseLong(work.queryParam("rightId"));
             if (leftId == null || rightId == null) {
-                ctx.status(400).json(new ErrorResponse("leftId and rightId query params are required"));
+                work.status(400).json(new ErrorResponse("leftId and rightId query params are required"));
                 return;
             }
             Optional<Screenshot> left = repository.findById(leftId);
             Optional<Screenshot> right = repository.findById(rightId);
             if (left.isEmpty() || right.isEmpty()) {
-                ctx.status(404).json(new ErrorResponse("leftId and/or rightId do not exist in the catalog"));
+                work.status(404).json(new ErrorResponse("leftId and/or rightId do not exist in the catalog"));
                 return;
             }
             try {
                 ImageDiffService imageDiffService = new ImageDiffService(fileAccess);
                 var result = imageDiffService.diff(Path.of(left.get().filePath()), Path.of(right.get().filePath()));
                 if (result.diffImage() == null) {
-                    ctx.status(422).json(new ErrorResponse(result.note()));
+                    work.status(422).json(new ErrorResponse(result.note()));
                     return;
                 }
                 ByteArrayOutputStream buffer = new ByteArrayOutputStream();
                 ImageIO.write(result.diffImage(), "png", buffer);
-                ctx.contentType("image/png");
-                ctx.result(buffer.toByteArray());
+                work.contentType("image/png");
+                work.result(buffer.toByteArray());
             } catch (IOException e) {
-                ctx.status(400).json(new ErrorResponse("Could not compute diff: " + e.getMessage()));
+                work.status(400).json(new ErrorResponse("Could not compute diff: " + e.getMessage()));
             }
-        });
+        }));
 
         // Perceptual-hash similarity search: GET /api/similar/{id}?maxDistance=8
         app.get("/api/similar/{id}", ctx -> {
@@ -429,28 +446,28 @@ public class App {
 
         // Downscaled preview for grid/timeline browsing - GET /api/images/{id}/thumbnail?maxDimension=480.
         // Cached in memory keyed by content hash, so it never goes stale across rescans (see ThumbnailService).
-        app.get("/api/images/{id}/thumbnail", ctx -> {
-            long id = Long.parseLong(ctx.pathParam("id"));
+        app.get("/api/images/{id}/thumbnail", ctx -> imageWork(ctx, work -> {
+            long id = Long.parseLong(work.pathParam("id"));
             Optional<Screenshot> shot = repository.findById(id);
             if (shot.isEmpty()) {
-                ctx.status(404).json(new ErrorResponse("No screenshot with id " + id));
+                work.status(404).json(new ErrorResponse("No screenshot with id " + id));
                 return;
             }
             Path file = Path.of(shot.get().filePath());
             if (!Files.exists(file)) {
-                ctx.status(404).json(new ErrorResponse("File no longer exists on disk: " + file));
+                work.status(404).json(new ErrorResponse("File no longer exists on disk: " + file));
                 return;
             }
-            int maxDimension = ThumbnailService.clampDimension(parseInt(ctx.queryParam("maxDimension")));
+            int maxDimension = ThumbnailService.clampDimension(parseInt(work.queryParam("maxDimension")));
             try {
                 byte[] thumbnail = thumbnailService.getThumbnail(file, shot.get().sha256(), maxDimension);
-                ctx.contentType("image/png");
-                ctx.header("Cache-Control", "private, no-store");
-                ctx.result(thumbnail);
+                work.contentType("image/png");
+                work.header("Cache-Control", "private, no-store");
+                work.result(thumbnail);
             } catch (IOException e) {
-                ctx.status(400).json(new ErrorResponse("Could not generate thumbnail: " + e.getMessage()));
+                work.status(400).json(new ErrorResponse("Could not generate thumbnail: " + e.getMessage()));
             }
-        });
+        }));
 
         // Full detail view: screenshot facts + optional Swing metadata + component list.
         app.get("/api/screenshots/{id}", ctx -> {

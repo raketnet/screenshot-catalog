@@ -230,6 +230,12 @@ The HTTP listener binds to `127.0.0.1` by default. To expose it on another inter
 
 Image reads are revalidated against the configured roots and reject symbolic links. Image files are limited to 64 MiB and decoded images to 16 million pixels; JSON sidecars are limited to 2 MiB. Image HTTP responses use private, no-store caching. These checks reduce risk but do not guarantee safety against concurrent filesystem replacement; keep dataset directories under trusted local control.
 
+### Local-first operation
+
+Run the packaged JAR with Java 25; no Docker, external database or API key is required for loopback use. The bundled UI is served locally. External Swagger UI assets may require connectivity; the catalog itself does not. Local and mounted network directories can be configured through `SCREENSHOT_ALLOWED_ROOTS`.
+
+Expensive HTTP image operations share two processing slots; requests exceeding that concurrency receive HTTP 503 with `Retry-After: 1`. Release comparisons and reports are also rate-limited. The background scanner is independent of these slots.
+
 What's actually enforced, and why each exists:
 
 - **`POST /api/scan` is restricted to an allowlist of root directories**
