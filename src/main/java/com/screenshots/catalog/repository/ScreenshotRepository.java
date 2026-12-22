@@ -129,6 +129,26 @@ public class ScreenshotRepository {
             }
         }
 
+        public void clearMetadata(long screenshotId) {
+            try {
+                ScreenshotRepository.this.replaceComponents(connection, screenshotId, List.of());
+                try (PreparedStatement ps = connection.prepareStatement("DELETE FROM screenshot_metadata WHERE screenshot_id = ?")) {
+                    ps.setLong(1, screenshotId);
+                    ps.executeUpdate();
+                }
+            } catch (SQLException e) {
+                throw new RuntimeException("Failed to clear metadata for screenshot " + screenshotId, e);
+            }
+        }
+
+        public int deleteScreenshotsInWindowsNotIn(Set<Long> visitedWindowIds, Set<String> keepPaths, java.nio.file.Path root) {
+            try {
+                return ScreenshotRepository.this.deleteScreenshotsInWindowsNotIn(connection, visitedWindowIds, keepPaths, root);
+            } catch (SQLException e) {
+                throw new RuntimeException(e);
+            }
+        }
+
         public int deleteScreenshotsInWindowsNotIn(Set<Long> visitedWindowIds, Set<String> keepPaths) {
             try {
                 return ScreenshotRepository.this.deleteScreenshotsInWindowsNotIn(connection, visitedWindowIds, keepPaths);
@@ -259,6 +279,10 @@ public class ScreenshotRepository {
     }
 
     private int deleteScreenshotsInWindowsNotIn(Connection c, Set<Long> visitedWindowIds, Set<String> keepPaths) throws SQLException {
+        return deleteScreenshotsInWindowsNotIn(c, visitedWindowIds, keepPaths, null);
+    }
+
+    private int deleteScreenshotsInWindowsNotIn(Connection c, Set<Long> visitedWindowIds, Set<String> keepPaths, java.nio.file.Path root) throws SQLException {
         if (visitedWindowIds.isEmpty()) return 0;
         List<Long> idsToDelete = new ArrayList<>();
         String placeholders = String.join(",", Collections.nCopies(visitedWindowIds.size(), "?"));
@@ -268,7 +292,10 @@ public class ScreenshotRepository {
             for (Long windowId : visitedWindowIds) ps.setLong(i++, windowId);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    if (!keepPaths.contains(rs.getString("file_path"))) {
+                    String storedPath = rs.getString("file_path");
+                    if (root != null && !java.nio.file.Path.of(storedPath).toAbsolutePath().normalize().startsWith(root)) continue;
+                    if (!keepPaths.contains(storedPath) &&
+                            java.nio.file.Files.notExists(java.nio.file.Path.of(storedPath), java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
                         idsToDelete.add(rs.getLong("id"));
                     }
                 }

@@ -323,6 +323,8 @@ What's actually enforced, and why each exists:
 
 ## Design notes
 
+- Rescan cleanup is limited to the scanned root and visited windows. An observed file that fails import retains its existing index entry; cleanup only removes files confirmed absent. A removed JSON sidecar clears its indexed Swing metadata, while unreadable or malformed sidecars retain the last successful metadata. Multiple roots are not yet isolated in release identity; use one logical dataset per catalog for unambiguous comparisons.
+
 - **Images directly in a component folder get a synthetic `(root)` window,
   not silently dropped.** The scanner expects `Component/Window/*.png`, but
   a plain file where a window subdirectory was expected used to just get

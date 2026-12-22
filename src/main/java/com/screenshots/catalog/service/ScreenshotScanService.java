@@ -187,7 +187,7 @@ public class ScreenshotScanService {
                 }
             }
 
-            int removedMissing = session.deleteScreenshotsInWindowsNotIn(state.visitedWindowIds, state.scannedFilePaths);
+            int removedMissing = session.deleteScreenshotsInWindowsNotIn(state.visitedWindowIds, state.scannedFilePaths, repositoryRoot.toAbsolutePath().normalize());
 
             double elapsedSeconds = (System.currentTimeMillis() - startedAt) / 1000.0;
             log("Scan finished in %.1fs: scanned=%d imported=%d skipped=%d removedMissing=%d"
@@ -199,7 +199,7 @@ public class ScreenshotScanService {
             ScanResult result = new ScanResult(state.scanned, state.imported, state.skipped, removedMissing, state.warnings, state.perRelease);
             if (progress != null) progress.onFinished(result);
             return result;
-        } catch (RuntimeException e) {
+        } catch (IOException | RuntimeException e) {
             if (progress != null) progress.onFailed(e);
             throw e;
         }
@@ -220,10 +220,10 @@ public class ScreenshotScanService {
         int importedHere = 0;
         for (Path file : imageFiles) {
             state.scanned++;
+            state.scannedFilePaths.add(file.toAbsolutePath().normalize().toString());
             try {
                 boolean existedBefore = session.findByFilePath(file.toAbsolutePath().toString()).isPresent();
                 Screenshot s = importFile(session, windowId, file);
-                state.scannedFilePaths.add(s.filePath());
                 state.imported++;
                 importedHere++;
                 log("      %s %s".formatted(existedBefore ? "~ updated" : "+ new    ", s.fileName()));
@@ -278,7 +278,10 @@ public class ScreenshotScanService {
         String base = dot > 0 ? fileName.substring(0, dot) : fileName;
         Path sidecar = imageFile.resolveSibling(base + ".json");
 
-        if (!Files.exists(sidecar)) return;
+        if (Files.notExists(sidecar, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+            session.clearMetadata(screenshot.id());
+            return;
+        }
 
         try (var input = fileAccess.openSidecar(sidecar)) {
             SidecarMetadata parsed = mapper.readValue(input, SidecarMetadata.class);
