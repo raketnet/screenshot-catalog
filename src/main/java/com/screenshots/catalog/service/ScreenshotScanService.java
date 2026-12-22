@@ -84,11 +84,12 @@ public class ScreenshotScanService {
     public static final String ROOT_WINDOW_NAME = "(root)";
 
     private final ScreenshotRepository repository;
+    private final com.screenshots.catalog.security.ScreenshotFileAccess fileAccess;
     private final ObjectMapper mapper = new ObjectMapper();
 
     public ScreenshotScanService(ScreenshotRepository repository, ImageDiffService imageDiffService) {
         this.repository = repository;
-        // imageDiffService currently unused by the scanner (reserved for future scan-time near-dup flagging)
+        this.fileAccess = imageDiffService.fileAccess();
     }
 
     public record ScanResult(
@@ -241,10 +242,15 @@ public class ScreenshotScanService {
     }
 
     private Screenshot importFile(ScreenshotRepository.ScanSession session, long windowId, Path file) throws IOException, NoSuchAlgorithmException {
-        byte[] bytes = Files.readAllBytes(file);
-        String sha256 = sha256Hex(bytes);
+        var digest = MessageDigest.getInstance("SHA-256");
+        long size;
+        try (var input = fileAccess.openImage(file);
+             var hashed = new java.security.DigestInputStream(input, digest)) {
+            size = hashed.transferTo(java.io.OutputStream.nullOutputStream());
+        }
+        String sha256 = java.util.HexFormat.of().formatHex(digest.digest());
 
-        BufferedImage image = ImageIO.read(file.toFile());
+        BufferedImage image = fileAccess.readImage(file);
         if (image == null) {
             throw new IOException("Could not decode image");
         }
@@ -258,7 +264,7 @@ public class ScreenshotScanService {
 
         Screenshot screenshot = session.upsert(new ScreenshotRepository.NewScreenshot(
                 windowId, fileName, file.toAbsolutePath().toString(), variant,
-                image.getWidth(), image.getHeight(), bytes.length, sha256, pHash, capturedAt
+                image.getWidth(), image.getHeight(), size, sha256, pHash, capturedAt
         ));
 
         importSidecarIfPresent(session, screenshot, file);
@@ -274,8 +280,8 @@ public class ScreenshotScanService {
 
         if (!Files.exists(sidecar)) return;
 
-        try {
-            SidecarMetadata parsed = mapper.readValue(sidecar.toFile(), SidecarMetadata.class);
+        try (var input = fileAccess.openSidecar(sidecar)) {
+            SidecarMetadata parsed = mapper.readValue(input, SidecarMetadata.class);
 
             session.upsertMetadata(screenshot.id(), new SwingMetadata(
                     parsed.windowClass(), parsed.theme(), parsed.plafVersion(), parsed.locale(),

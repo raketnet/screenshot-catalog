@@ -43,8 +43,9 @@ public class App {
 
         DatabaseConfig db = new DatabaseConfig(config.jdbcUrl(), config.dbUser(), config.dbPassword());
         ScreenshotRepository repository = new ScreenshotRepository(db.dataSource());
-        ImageDiffService imageDiffService = new ImageDiffService();
-        ThumbnailService thumbnailService = new ThumbnailService();
+        var fileAccess = new com.screenshots.catalog.security.ScreenshotFileAccess(config.allowedScanRoots());
+        ImageDiffService imageDiffService = new ImageDiffService(fileAccess);
+        ThumbnailService thumbnailService = new ThumbnailService(fileAccess);
         ScreenshotScanService scanService = new ScreenshotScanService(repository, imageDiffService);
         ScreenshotScanCoordinator scanCoordinator = new ScreenshotScanCoordinator(scanService);
         ScreenshotQueryService queryService = new ScreenshotQueryService(repository, imageDiffService);
@@ -125,7 +126,7 @@ public class App {
             ctx.status(500).json(new ErrorResponse("Internal error - see server logs"));
         });
 
-        registerRoutes(app, scanCoordinator, queryService, repository, scanPathValidator, thumbnailService);
+        registerRoutes(app, scanCoordinator, queryService, repository, scanPathValidator, thumbnailService, fileAccess);
 
         app.start(config.bindHost(), config.port());
         System.out.println("Screenshot Catalog running on http://localhost:" + config.port());
@@ -153,7 +154,8 @@ public class App {
                                 ScreenshotQueryService queryService,
                                 ScreenshotRepository repository,
                                 ScanPathValidator scanPathValidator,
-                                ThumbnailService thumbnailService) {
+                                ThumbnailService thumbnailService,
+                                com.screenshots.catalog.security.ScreenshotFileAccess fileAccess) {
 
         // POST /api/scan - starts a scan asynchronously by default: returns 202 immediately, the
         // actual scan runs on a dedicated background thread (ScreenshotScanCoordinator), and the
@@ -367,7 +369,7 @@ public class App {
                 return;
             }
             try {
-                ImageDiffService imageDiffService = new ImageDiffService();
+                ImageDiffService imageDiffService = new ImageDiffService(fileAccess);
                 var result = imageDiffService.diff(Path.of(left.get().filePath()), Path.of(right.get().filePath()));
                 if (result.diffImage() == null) {
                     ctx.status(422).json(new ErrorResponse(result.note()));
@@ -417,7 +419,12 @@ public class App {
             }
             String contentType = Files.probeContentType(file);
             ctx.contentType(contentType != null ? contentType : ContentType.APPLICATION_OCTET_STREAM.getMimeType());
-            ctx.result(Files.newInputStream(file));
+            ctx.header("Cache-Control", "private, no-store");
+            try {
+                ctx.result(fileAccess.openImage(file));
+            } catch (IOException e) {
+                ctx.status(404).json(new ErrorResponse("Image unavailable"));
+            }
         });
 
         // Downscaled preview for grid/timeline browsing - GET /api/images/{id}/thumbnail?maxDimension=480.
@@ -438,7 +445,7 @@ public class App {
             try {
                 byte[] thumbnail = thumbnailService.getThumbnail(file, shot.get().sha256(), maxDimension);
                 ctx.contentType("image/png");
-                ctx.header("Cache-Control", "public, max-age=31536000, immutable"); // content-addressed - never changes
+                ctx.header("Cache-Control", "private, no-store");
                 ctx.result(thumbnail);
             } catch (IOException e) {
                 ctx.status(400).json(new ErrorResponse("Could not generate thumbnail: " + e.getMessage()));

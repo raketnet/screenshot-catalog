@@ -21,6 +21,20 @@ import java.nio.file.Path;
  *    match left) when dimensions differ.
  */
 public class ImageDiffService {
+    private final com.screenshots.catalog.security.ScreenshotFileAccess fileAccess;
+
+    public ImageDiffService() {
+        this(com.screenshots.catalog.security.ScreenshotFileAccess.standalone());
+    }
+
+    public ImageDiffService(com.screenshots.catalog.security.ScreenshotFileAccess fileAccess) {
+        this.fileAccess = fileAccess;
+    }
+
+    public com.screenshots.catalog.security.ScreenshotFileAccess fileAccess() {
+        return fileAccess;
+    }
+
 
     private static final int CHANGE_THRESHOLD = 30; // per-pixel |dR|+|dG|+|dB| to count as "changed"
 
@@ -36,8 +50,8 @@ public class ImageDiffService {
     }
 
     public DiffResult diff(Path leftPath, Path rightPath) throws IOException {
-        BufferedImage left = ImageIO.read(leftPath.toFile());
-        BufferedImage right = ImageIO.read(rightPath.toFile());
+        BufferedImage left = fileAccess.readImage(leftPath);
+        BufferedImage right = fileAccess.readImage(rightPath);
 
         if (left == null || right == null) {
             throw new IOException("Could not decode one of the images (%s / %s)".formatted(leftPath, rightPath));

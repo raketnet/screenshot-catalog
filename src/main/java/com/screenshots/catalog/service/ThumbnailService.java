@@ -25,6 +25,16 @@ import java.util.Map;
  * elsewhere in this app) automatically share one cached thumbnail.
  */
 public class ThumbnailService {
+    private final com.screenshots.catalog.security.ScreenshotFileAccess fileAccess;
+
+    public ThumbnailService() {
+        this(com.screenshots.catalog.security.ScreenshotFileAccess.standalone());
+    }
+
+    public ThumbnailService(com.screenshots.catalog.security.ScreenshotFileAccess fileAccess) {
+        this.fileAccess = fileAccess;
+    }
+
 
     private static final int DEFAULT_MAX_DIMENSION = 480;
     private static final int MAX_ALLOWED_DIMENSION = 800;
@@ -51,6 +61,7 @@ public class ThumbnailService {
      * @return PNG-encoded thumbnail bytes
      */
     public byte[] getThumbnail(Path filePath, String sha256, int maxDimension) throws IOException {
+        fileAccess.validateImage(filePath);
         String cacheKey = sha256 + ":" + maxDimension;
 
         synchronized (cache) {
@@ -58,7 +69,7 @@ public class ThumbnailService {
             if (cached != null) return cached;
         }
 
-        BufferedImage original = ImageIO.read(filePath.toFile());
+        BufferedImage original = fileAccess.readImage(filePath);
         if (original == null) {
             throw new IOException("Could not decode image: " + filePath);
         }

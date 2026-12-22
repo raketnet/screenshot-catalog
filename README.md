@@ -228,6 +228,8 @@ from). Nothing below changes that unless you explicitly set an env var.
 
 The HTTP listener binds to `127.0.0.1` by default. To expose it on another interface, explicitly set `SCREENSHOT_BIND_HOST` and a non-blank `SCREENSHOT_API_KEY`. Use a TLS reverse proxy for remote access.
 
+Image reads are revalidated against the configured roots and reject symbolic links. Image files are limited to 64 MiB and decoded images to 16 million pixels; JSON sidecars are limited to 2 MiB. Image HTTP responses use private, no-store caching. These checks reduce risk but do not guarantee safety against concurrent filesystem replacement; keep dataset directories under trusted local control.
+
 What's actually enforced, and why each exists:
 
 - **`POST /api/scan` is restricted to an allowlist of root directories**
