@@ -207,20 +207,20 @@ public class App {
 
             boolean sync = "true".equalsIgnoreCase(ctx.queryParam("sync")) || "1".equals(ctx.queryParam("sync"));
             if (!sync) {
+                ctx.header("X-Scan-Id", startResult.scanId());
                 ctx.status(202).json(new ScanStartedResponse(true,
                         "Scan started - poll GET /api/scan/status for progress."));
                 return;
             }
 
-            while (scanCoordinator.isRunning()) {
-                try {
-                    Thread.sleep(100);
-                } catch (InterruptedException ie) {
-                    Thread.currentThread().interrupt();
-                    break;
-                }
+            ScreenshotScanCoordinator.ProgressSnapshot finished;
+            try {
+                finished = startResult.completion().get();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                ctx.status(503).json(new ErrorResponse("Interrupted while waiting for scan"));
+                return;
             }
-            var finished = scanCoordinator.currentStatus();
             if (finished.status() == ScreenshotScanCoordinator.Status.FAILED) {
                 ctx.status(400).json(new ErrorResponse(finished.errorMessage()));
             } else {

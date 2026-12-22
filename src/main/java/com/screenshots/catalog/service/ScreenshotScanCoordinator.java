@@ -30,6 +30,7 @@ public class ScreenshotScanCoordinator {
 
     public record ProgressSnapshot(
             Status status,
+            String scanId,
             String rootPath,
             LocalDateTime startedAt,
             LocalDateTime finishedAt,
@@ -42,11 +43,11 @@ public class ScreenshotScanCoordinator {
             String errorMessage
     ) {
         static ProgressSnapshot idle() {
-            return new ProgressSnapshot(Status.IDLE, null, null, null, null, null, 0, 0, 0, null, null);
+            return new ProgressSnapshot(Status.IDLE, null, null, null, null, null, null, 0, 0, 0, null, null);
         }
     }
 
-    public record StartResult(boolean started, String reason) {
+    public record StartResult(boolean started, String reason, String scanId, java.util.concurrent.CompletableFuture<ProgressSnapshot> completion) {
     }
 
     private final ScreenshotScanService scanService;
@@ -64,10 +65,12 @@ public class ScreenshotScanCoordinator {
 
     public StartResult tryStartScan(Path rootPath) {
         if (!running.compareAndSet(false, true)) {
-            return new StartResult(false, "A scan is already in progress - check GET /api/scan/status.");
+            return new StartResult(false, "A scan is already in progress - check GET /api/scan/status.", null, null);
         }
 
-        snapshot = new ProgressSnapshot(Status.RUNNING, rootPath.toString(), LocalDateTime.now(), null,
+        String scanId = java.util.UUID.randomUUID().toString();
+        var completion = new java.util.concurrent.CompletableFuture<ProgressSnapshot>();
+        snapshot = new ProgressSnapshot(Status.RUNNING, scanId, rootPath.toString(), LocalDateTime.now(), null,
                 null, null, 0, 0, 0, null, null);
 
         executor.submit(() -> {
@@ -95,28 +98,30 @@ public class ScreenshotScanCoordinator {
 
                     @Override
                     public void onFinished(ScreenshotScanService.ScanResult result) {
-                        updateSnapshot(s -> new ProgressSnapshot(Status.COMPLETED, s.rootPath(), s.startedAt(), LocalDateTime.now(),
+                        updateSnapshot(s -> new ProgressSnapshot(Status.COMPLETED, s.scanId(), s.rootPath(), s.startedAt(), LocalDateTime.now(),
                                 s.currentRelease(), s.currentComponent(), result.filesScanned(), result.imported(), result.skipped(),
                                 result, null));
                     }
 
                     @Override
                     public void onFailed(Exception e) {
-                        updateSnapshot(s -> new ProgressSnapshot(Status.FAILED, s.rootPath(), s.startedAt(), LocalDateTime.now(),
+                        updateSnapshot(s -> new ProgressSnapshot(Status.FAILED, s.scanId(), s.rootPath(), s.startedAt(), LocalDateTime.now(),
                                 s.currentRelease(), s.currentComponent(), s.filesScanned(), s.imported(), s.skipped(),
                                 null, e.getMessage()));
                     }
                 });
             } catch (Exception e) {
-                updateSnapshot(s -> new ProgressSnapshot(Status.FAILED, s.rootPath(), s.startedAt(), LocalDateTime.now(),
+                updateSnapshot(s -> new ProgressSnapshot(Status.FAILED, s.scanId(), s.rootPath(), s.startedAt(), LocalDateTime.now(),
                         s.currentRelease(), s.currentComponent(), s.filesScanned(), s.imported(), s.skipped(),
                         null, e.getMessage()));
             } finally {
+                ProgressSnapshot finished = snapshot;
                 running.set(false);
+                completion.complete(finished);
             }
         });
 
-        return new StartResult(true, null);
+        return new StartResult(true, null, scanId, completion);
     }
 
     public ProgressSnapshot currentStatus() {
@@ -128,7 +133,7 @@ public class ScreenshotScanCoordinator {
     }
 
     private static ProgressSnapshot withProgress(ProgressSnapshot s, String release, String component, int scanned, int imported, int skipped) {
-        return new ProgressSnapshot(s.status(), s.rootPath(), s.startedAt(), s.finishedAt(),
+        return new ProgressSnapshot(s.status(), s.scanId(), s.rootPath(), s.startedAt(), s.finishedAt(),
                 release, component, scanned, imported, skipped, s.result(), s.errorMessage());
     }
 

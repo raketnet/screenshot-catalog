@@ -73,6 +73,35 @@ public class ScreenshotRepository {
             this.connection = connection;
         }
 
+        @FunctionalInterface
+        public interface ScanWork<T> {
+            T execute() throws Exception;
+        }
+
+        /** One transaction per imported screenshot or cleanup batch. */
+        public <T> T atomic(ScanWork<T> work) throws Exception {
+            if (!connection.getAutoCommit()) throw new IllegalStateException("Nested scan transaction");
+            connection.setAutoCommit(false);
+            try {
+                T result = work.execute();
+                connection.commit();
+                return result;
+            } catch (Exception | Error failure) {
+                try {
+                    connection.rollback();
+                } catch (SQLException rollbackFailure) {
+                    failure.addSuppressed(rollbackFailure);
+                    // Never restore auto-commit on a connection with uncertain transaction state.
+                    try { connection.close(); } catch (SQLException closeFailure) {
+                        failure.addSuppressed(closeFailure);
+                    }
+                }
+                throw failure;
+            } finally {
+                if (!connection.isClosed()) connection.setAutoCommit(true);
+            }
+        }
+
         public long getOrCreateRelease(String name) {
             try {
                 return ScreenshotRepository.this.getOrCreateRelease(connection, name);

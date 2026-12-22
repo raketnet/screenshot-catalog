@@ -187,7 +187,13 @@ public class ScreenshotScanService {
                 }
             }
 
-            int removedMissing = session.deleteScreenshotsInWindowsNotIn(state.visitedWindowIds, state.scannedFilePaths, repositoryRoot.toAbsolutePath().normalize());
+            int removedMissing;
+            try {
+                removedMissing = session.atomic(() -> session.deleteScreenshotsInWindowsNotIn(
+                        state.visitedWindowIds, state.scannedFilePaths, repositoryRoot.toAbsolutePath().normalize()));
+            } catch (Exception e) {
+                throw new IOException("Scan cleanup failed", e);
+            }
 
             double elapsedSeconds = (System.currentTimeMillis() - startedAt) / 1000.0;
             log("Scan finished in %.1fs: scanned=%d imported=%d skipped=%d removedMissing=%d"
@@ -223,7 +229,7 @@ public class ScreenshotScanService {
             state.scannedFilePaths.add(file.toAbsolutePath().normalize().toString());
             try {
                 boolean existedBefore = session.findByFilePath(file.toAbsolutePath().toString()).isPresent();
-                Screenshot s = importFile(session, windowId, file);
+                Screenshot s = session.atomic(() -> importFile(session, windowId, file));
                 state.imported++;
                 importedHere++;
                 log("      %s %s".formatted(existedBefore ? "~ updated" : "+ new    ", s.fileName()));
