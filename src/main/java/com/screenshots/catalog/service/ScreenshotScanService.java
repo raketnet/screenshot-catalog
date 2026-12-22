@@ -345,7 +345,7 @@ public class ScreenshotScanService {
         String name = file.getFileName().toString();
         int dot = name.lastIndexOf('.');
         if (dot < 0) return false;
-        return IMAGE_EXTENSIONS.contains(name.substring(dot + 1).toLowerCase());
+        return IMAGE_EXTENSIONS.contains(name.substring(dot + 1).toLowerCase(Locale.ROOT));
     }
 
     /**
@@ -384,13 +384,6 @@ public class ScreenshotScanService {
         int underscore = base.lastIndexOf('_');
         if (underscore < 0 || underscore == base.length() - 1) return null;
         return base.substring(underscore + 1);
-    }
-
-    private static String sha256Hex(byte[] bytes) throws NoSuchAlgorithmException {
-        byte[] digest = MessageDigest.getInstance("SHA-256").digest(bytes);
-        StringBuilder sb = new StringBuilder(digest.length * 2);
-        for (byte b : digest) sb.append(String.format("%02x", b));
-        return sb.toString();
     }
 
     private static void log(String message) {

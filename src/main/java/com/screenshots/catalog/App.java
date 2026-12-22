@@ -5,7 +5,6 @@ import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.screenshots.catalog.config.AppConfig;
 import com.screenshots.catalog.db.DatabaseConfig;
 import com.screenshots.catalog.dto.ErrorResponse;
-import com.screenshots.catalog.model.Screenshot;
 import com.screenshots.catalog.repository.ScreenshotRepository;
 import com.screenshots.catalog.security.RateLimiter;
 import com.screenshots.catalog.security.ScanPathValidator;
@@ -21,7 +20,6 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Optional;
 
 public class App {
 

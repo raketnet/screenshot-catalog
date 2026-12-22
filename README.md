@@ -105,6 +105,10 @@ still demo data vs real.
 - ✅ **Real test suite** — H2-backed, exercises scanning, search, diffing,
   comparison, duplicates, security, and the report end-to-end
 
+## Architecture
+
+See [Architecture](docs/architecture.md) for component responsibilities, dependency direction, scan transaction boundaries, and local deployment.
+
 ## Stack
 
 JDK 25 · Javalin 6 · H2 · Flyway · Jackson · JUnit 5 · Maven. OpenAPI spec is

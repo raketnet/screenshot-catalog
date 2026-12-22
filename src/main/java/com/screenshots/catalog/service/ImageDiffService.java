@@ -1,6 +1,5 @@
 package com.screenshots.catalog.service;
 
-import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.nio.file.Path;
@@ -34,7 +33,6 @@ public class ImageDiffService {
     public com.screenshots.catalog.security.ScreenshotFileAccess fileAccess() {
         return fileAccess;
     }
-
 
     private static final int CHANGE_THRESHOLD = 30; // per-pixel |dR|+|dG|+|dB| to count as "changed"
 

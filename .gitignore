@@ -25,3 +25,6 @@ Thumbs.db
 # UI dependencies (not the built output - that's committed so `mvn package`
 # alone produces a working jar without needing Node installed)
 ui/node_modules/
+
+# Generated Maven Shade metadata
+dependency-reduced-pom.xml
