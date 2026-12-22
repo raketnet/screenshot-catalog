@@ -101,7 +101,7 @@ public class App {
                 String provided = ctx.header("X-API-Key");
                 if (provided == null) provided = ctx.queryParam("key");
                 if (provided == null || !constantTimeEquals(provided, requiredKey)) {
-                    ctx.status(401).json(new ErrorResponse("Missing or invalid X-API-Key header (or key= query param)"));
+                    throw new io.javalin.http.UnauthorizedResponse("Missing or invalid API key");
                 }
             });
             System.out.println("API key auth ENABLED - all /api/* requests require X-API-Key header or key= query param.");
@@ -117,6 +117,8 @@ public class App {
 
         // Safety net for anything that escapes the explicit try/catch blocks below - log full
         // details server-side, but don't hand a stack trace to the client.
+        app.exception(io.javalin.http.HttpResponseException.class, (e, ctx) ->
+                ctx.status(e.getStatus()).json(new ErrorResponse(e.getMessage())));
         app.exception(Exception.class, (e, ctx) -> {
             System.err.println("Unhandled exception on " + ctx.method() + " " + ctx.path() + ": " + e);
             e.printStackTrace();
@@ -125,7 +127,7 @@ public class App {
 
         registerRoutes(app, scanCoordinator, queryService, repository, scanPathValidator, thumbnailService);
 
-        app.start(config.port());
+        app.start(config.bindHost(), config.port());
         System.out.println("Screenshot Catalog running on http://localhost:" + config.port());
         System.out.println("Contact Sheet UI:       http://localhost:" + config.port() + "/");
         System.out.println("Swagger UI:             http://localhost:" + config.port() + "/swagger-ui.html");
@@ -134,7 +136,7 @@ public class App {
 
     private static void enforceRateLimit(io.javalin.http.Context ctx, RateLimiter rateLimiter) {
         if (!rateLimiter.allow(ctx.ip())) {
-            ctx.status(429).json(new ErrorResponse("Rate limit exceeded - try again shortly"));
+            throw new io.javalin.http.HttpResponseException(429, "Rate limit exceeded - try again shortly");
         }
     }
 

@@ -12,10 +12,27 @@ import static org.junit.jupiter.api.Assertions.*;
 class AppConfigTest {
 
     @Test
+    void externalBindingRequiresAuthentication() {
+        assertThrows(IllegalArgumentException.class, () ->
+                AppConfig.resolveConfig(Map.of("SCREENSHOT_BIND_HOST", "0.0.0.0"), new Properties()));
+        assertEquals("0.0.0.0", AppConfig.resolveConfig(Map.of(
+                "SCREENSHOT_BIND_HOST", "0.0.0.0", "SCREENSHOT_API_KEY", "test-key"), new Properties()).bindHost());
+    }
+
+    @Test
+    void rejectsInvalidLimits() {
+        assertThrows(IllegalArgumentException.class, () ->
+                AppConfig.resolveConfig(Map.of("SCREENSHOT_PORT", "65536"), new Properties()));
+        assertThrows(IllegalArgumentException.class, () ->
+                AppConfig.resolveConfig(Map.of("SCREENSHOT_RATE_LIMIT_PER_MINUTE", "0"), new Properties()));
+    }
+
+    @Test
     void defaultsApplyWhenNothingIsSetAnywhere() {
         AppConfig config = AppConfig.resolveConfig(Map.of(), new Properties());
 
         assertEquals(7070, config.port());
+        assertEquals("127.0.0.1", config.bindHost());
         assertEquals("sa", config.dbUser());
         assertEquals("", config.dbPassword());
         assertTrue(config.jdbcUrl().contains("screenshot-catalog"));

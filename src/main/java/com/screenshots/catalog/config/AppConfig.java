@@ -45,6 +45,7 @@ public record AppConfig(
         String dbUser,
         String dbPassword,
         int port,
+        String bindHost,
         List<Path> allowedScanRoots,
         Optional<String> apiKey,
         List<String> extraAllowedOrigins,
@@ -67,16 +68,24 @@ public record AppConfig(
         String dbPassword = resolve(env, props, "SCREENSHOT_DB_PASSWORD", "");
         int port = Integer.parseInt(resolve(env, props, "SCREENSHOT_PORT", "7070"));
 
+        String bindHost = resolve(env, props, "SCREENSHOT_BIND_HOST", "127.0.0.1").trim();
+        if (port < 1 || port > 65535) throw new IllegalArgumentException("Invalid SCREENSHOT_PORT");
+
         List<Path> allowedScanRoots = parseAllowedRoots(resolveRaw(env, props, "SCREENSHOT_ALLOWED_ROOTS"));
 
         Optional<String> apiKey = Optional.ofNullable(resolveRaw(env, props, "SCREENSHOT_API_KEY"))
                 .filter(s -> !s.isBlank());
 
+        if (!List.of("127.0.0.1", "::1", "localhost").contains(bindHost) && apiKey.isEmpty()) {
+            throw new IllegalArgumentException("SCREENSHOT_API_KEY is required for non-loopback binding");
+        }
+
         List<String> extraAllowedOrigins = splitCsv(resolveRaw(env, props, "SCREENSHOT_ALLOWED_ORIGINS"));
 
         int rateLimitPerMinute = Integer.parseInt(resolve(env, props, "SCREENSHOT_RATE_LIMIT_PER_MINUTE", "300"));
 
-        return new AppConfig(jdbcUrl, dbUser, dbPassword, port, allowedScanRoots, apiKey,
+        if (rateLimitPerMinute < 1) throw new IllegalArgumentException("Invalid SCREENSHOT_RATE_LIMIT_PER_MINUTE");
+        return new AppConfig(jdbcUrl, dbUser, dbPassword, port, bindHost, allowedScanRoots, apiKey,
                 extraAllowedOrigins, rateLimitPerMinute);
     }
 

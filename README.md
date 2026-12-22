@@ -139,6 +139,7 @@ touching the file.
 | `SCREENSHOT_DB_URL`         | `jdbc:h2:file:./data/screenshot-catalog;AUTO_SERVER=TRUE` |
 | `SCREENSHOT_DB_USER`        | `sa`                                                  |
 | `SCREENSHOT_DB_PASSWORD`    | *(empty)*                                             |
+| `SCREENSHOT_BIND_HOST`      | `127.0.0.1` (non-loopback requires API key) |
 | `SCREENSHOT_PORT`           | `7070`                                                |
 | `SCREENSHOT_ALLOWED_ROOTS`  | your home directory + the app's working directory (comma-separated to override) |
 | `SCREENSHOT_API_KEY`        | *(unset = auth disabled)*                             |
@@ -224,6 +225,8 @@ zero configuration** - auth is off, the rate limit is generous, and the scan
 allowlist covers the two places a `Repository/` folder realistically lives
 for local testing (your home directory, and wherever you launched the jar
 from). Nothing below changes that unless you explicitly set an env var.
+
+The HTTP listener binds to `127.0.0.1` by default. To expose it on another interface, explicitly set `SCREENSHOT_BIND_HOST` and a non-blank `SCREENSHOT_API_KEY`. Use a TLS reverse proxy for remote access.
 
 What's actually enforced, and why each exists:
 
