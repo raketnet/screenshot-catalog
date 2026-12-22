@@ -82,17 +82,8 @@ final class ReleaseComparisonService {
                         ScreenshotChange.ChangeType.UNCHANGED, from.id(), to.id(), 0.0, 1.0, 100.0, acknowledgments));
             } else {
                 changed++;
-                Double pixelDiff = null, ssim = null, phashSim = null;
-                try {
-                    var result = imageDiffService.diff(Path.of(from.filePath()), Path.of(to.filePath()));
-                    pixelDiff = round(result.pixelDifferencePercentage());
-                    ssim = round(result.ssimScore());
-                    phashSim = round(result.pHashSimilarityPercent());
-                } catch (java.io.IOException ignored) {
-                    // hashes differ but pixel diff failed (e.g. missing file on disk) - still report as CHANGED
-                }
                 allChanges.add(buildChange(to.component(), to.windowName(), to.fileName(),
-                        ScreenshotChange.ChangeType.CHANGED, from.id(), to.id(), pixelDiff, ssim, phashSim, acknowledgments));
+                        ScreenshotChange.ChangeType.CHANGED, from.id(), to.id(), null, null, null, acknowledgments));
             }
         }
 
@@ -111,11 +102,31 @@ final class ReleaseComparisonService {
         }
 
         int changesTotal = filtered.size();
-        List<ScreenshotChange> page = filtered.stream().skip(Math.max(offset, 0)).limit(Math.max(limit, 0)).toList();
+        // Resolve expensive image metrics only for changed screenshots on the requested page.
+        List<ScreenshotChange> page = filtered.stream().skip(Math.max(offset, 0)).limit(Math.max(limit, 0))
+                .map(change -> enrich(change, fromByKey, toByKey)).toList();
 
         return new ReleaseCompareResult(fromRelease, toRelease, toShots.size(),
                 reportedAdded, reportedRemoved, reportedChanged, reportedUnchanged,
                 changesTotal, limit, offset, page);
+    }
+
+    private ScreenshotChange enrich(ScreenshotChange change, Map<MatchKey, Screenshot> fromByKey,
+                                    Map<MatchKey, Screenshot> toByKey) {
+        if (change.changeType() != ScreenshotChange.ChangeType.CHANGED) return change;
+        MatchKey key = new MatchKey(change.component(), change.windowName(), change.fileName());
+        Screenshot from = fromByKey.get(key);
+        Screenshot to = toByKey.get(key);
+        try {
+            var result = imageDiffService.diff(Path.of(from.filePath()), Path.of(to.filePath()));
+            return new ScreenshotChange(change.component(), change.windowName(), change.fileName(),
+                    change.changeType(), change.fromId(), change.toId(),
+                    round(result.pixelDifferencePercentage()), round(result.ssimScore()),
+                    round(result.pHashSimilarityPercent()), change.status(), change.reviewNote());
+        } catch (java.io.IOException ignored) {
+            // Indexed hashes still prove that the screenshots differ.
+            return change;
+        }
     }
 
     private ScreenshotChange buildChange(String component, String windowName, String fileName,
