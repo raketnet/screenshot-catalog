@@ -15,14 +15,20 @@ public final class ScreenshotFileAccess {
     private static final long MAX_PIXELS = 16_000_000L;
     private static final long MAX_SIDECAR_BYTES = 2L * 1024 * 1024;
     private final List<Path> roots;
+    private final boolean unrestricted;
 
     public ScreenshotFileAccess(List<Path> roots) {
-        this.roots = roots.stream().map(p -> p.toAbsolutePath().normalize()).toList();
+        this(roots, false);
+    }
+
+    private ScreenshotFileAccess(List<Path> roots, boolean unrestricted) {
+        this.roots = List.copyOf(roots);
+        this.unrestricted = unrestricted;
     }
 
     /** For standalone image utilities and tests, without a configured root policy. */
     public static ScreenshotFileAccess standalone() {
-        return new ScreenshotFileAccess(List.of());
+        return new ScreenshotFileAccess(List.of(), true);
     }
 
     private Path validate(Path path, long limit) throws IOException {
@@ -31,7 +37,7 @@ public final class ScreenshotFileAccess {
             if (Files.isSymbolicLink(p)) throw new IOException("Symbolic links are not allowed");
         }
         Path real = absolute.toRealPath();
-        if (!roots.isEmpty() && roots.stream().noneMatch(real::startsWith)) {
+        if (!unrestricted && !AllowedRoots.contains(roots, real)) {
             throw new IOException("File is outside allowed roots");
         }
         if (!Files.isRegularFile(real, LinkOption.NOFOLLOW_LINKS) || Files.size(real) > limit) {

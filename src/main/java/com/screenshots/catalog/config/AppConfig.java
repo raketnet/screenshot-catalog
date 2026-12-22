@@ -72,6 +72,7 @@ public record AppConfig(
         if (port < 1 || port > 65535) throw new IllegalArgumentException("Invalid SCREENSHOT_PORT");
 
         List<Path> allowedScanRoots = parseAllowedRoots(resolveRaw(env, props, "SCREENSHOT_ALLOWED_ROOTS"));
+        if (allowedScanRoots.isEmpty()) throw new IllegalArgumentException("SCREENSHOT_ALLOWED_ROOTS must contain a directory");
 
         Optional<String> apiKey = Optional.ofNullable(resolveRaw(env, props, "SCREENSHOT_API_KEY"))
                 .filter(s -> !s.isBlank());

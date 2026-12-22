@@ -38,7 +38,7 @@ final class RouteSupport {
 
     static ChangeStatus parseChangeStatus(String value) {
         if (value == null || value.isBlank()) return null;
-        try { return ChangeStatus.valueOf(value.trim().toUpperCase()); } catch (IllegalArgumentException e) { return null; }
+        try { return ChangeStatus.valueOf(value.trim().toUpperCase(java.util.Locale.ROOT)); } catch (IllegalArgumentException e) { return null; }
     }
 
     static LocalDateTime parseDateTime(String value) {

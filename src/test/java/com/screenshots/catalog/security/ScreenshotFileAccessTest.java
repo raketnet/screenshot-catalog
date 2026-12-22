@@ -10,6 +10,14 @@ import static org.junit.jupiter.api.Assertions.*;
 class ScreenshotFileAccessTest {
     @TempDir Path temp;
 
+    @Test void emptyConfiguredRootsFailClosed() throws IOException {
+        Path file = Files.writeString(temp.resolve("image.png"), "data");
+        assertThrows(IOException.class, () -> new ScreenshotFileAccess(List.of()).openImage(file));
+        try (var stream = ScreenshotFileAccess.standalone().openImage(file)) {
+            assertNotEquals(-1, stream.read());
+        }
+    }
+
     @Test void rejectsOutsideRoot() throws IOException {
         Path root = Files.createDirectory(temp.resolve("allowed"));
         Path outside = Files.writeString(temp.resolve("outside.png"), "data");

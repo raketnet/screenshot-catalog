@@ -35,7 +35,7 @@ public final class ScanPathValidator {
     private final List<Path> allowedRoots; // already absolute + normalized (see AppConfig)
 
     public ScanPathValidator(List<Path> allowedRoots) {
-        this.allowedRoots = allowedRoots;
+        this.allowedRoots = List.copyOf(allowedRoots);
     }
 
     public record ValidationResult(boolean allowed, String reason, Path canonicalPath) {
@@ -62,7 +62,7 @@ public final class ScanPathValidator {
             return ValidationResult.rejected("Could not resolve path: " + e.getMessage());
         }
 
-        boolean withinAllowedRoot = allowedRoots.stream().anyMatch(real::startsWith);
+        boolean withinAllowedRoot = AllowedRoots.contains(allowedRoots, real);
         if (!withinAllowedRoot) {
             return ValidationResult.rejected(
                     "Path is outside the configured allowed scan roots. " +

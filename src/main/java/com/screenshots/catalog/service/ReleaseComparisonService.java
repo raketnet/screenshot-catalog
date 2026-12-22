@@ -49,12 +49,13 @@ final class ReleaseComparisonService {
         List<Screenshot> fromShots = repository.findByRelease(fromRelease);
         List<Screenshot> toShots = repository.findByRelease(toRelease);
 
-        Map<String, Screenshot> fromByKey = new HashMap<>();
+        Map<MatchKey, Screenshot> fromByKey = new HashMap<>();
         for (Screenshot s : fromShots) fromByKey.put(matchKey(s), s);
-        Map<String, Screenshot> toByKey = new HashMap<>();
+        Map<MatchKey, Screenshot> toByKey = new HashMap<>();
         for (Screenshot s : toShots) toByKey.put(matchKey(s), s);
 
-        Set<String> allKeys = new TreeSet<>();
+        Set<MatchKey> allKeys = new TreeSet<>(Comparator.comparing(MatchKey::component)
+                .thenComparing(MatchKey::window).thenComparing(MatchKey::fileName));
         allKeys.addAll(fromByKey.keySet());
         allKeys.addAll(toByKey.keySet());
 
@@ -63,7 +64,7 @@ final class ReleaseComparisonService {
         List<ScreenshotChange> allChanges = new ArrayList<>();
         int added = 0, removed = 0, changed = 0, unchanged = 0;
 
-        for (String key : allKeys) {
+        for (MatchKey key : allKeys) {
             Screenshot from = fromByKey.get(key);
             Screenshot to = toByKey.get(key);
 
@@ -87,7 +88,7 @@ final class ReleaseComparisonService {
                     pixelDiff = round(result.pixelDifferencePercentage());
                     ssim = round(result.ssimScore());
                     phashSim = round(result.pHashSimilarityPercent());
-                } catch (Exception ignored) {
+                } catch (java.io.IOException ignored) {
                     // hashes differ but pixel diff failed (e.g. missing file on disk) - still report as CHANGED
                 }
                 allChanges.add(buildChange(to.component(), to.windowName(), to.fileName(),
@@ -169,8 +170,10 @@ final class ReleaseComparisonService {
         );
     }
 
-    private static String matchKey(Screenshot s) {
-        return s.component() + "::" + s.windowName() + "::" + s.fileName();
+    private record MatchKey(String component, String window, String fileName) {}
+
+    private static MatchKey matchKey(Screenshot s) {
+        return new MatchKey(s.component(), s.windowName(), s.fileName());
     }
 
     private static Double round(Double value) {
