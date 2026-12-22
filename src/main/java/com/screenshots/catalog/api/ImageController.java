@@ -3,7 +3,6 @@ package com.screenshots.catalog.api;
 import com.screenshots.catalog.dto.ErrorResponse;
 import com.screenshots.catalog.model.Screenshot;
 import com.screenshots.catalog.repository.ScreenshotRepository;
-import com.screenshots.catalog.service.ImageDiffService;
 import com.screenshots.catalog.service.ScreenshotQueryService;
 import com.screenshots.catalog.service.ThumbnailService;
 import io.javalin.Javalin;
@@ -56,8 +55,7 @@ public final class ImageController {
                 return;
             }
             try {
-                ImageDiffService imageDiffService = new ImageDiffService(fileAccess);
-                var result = imageDiffService.diff(Path.of(left.get().filePath()), Path.of(right.get().filePath()));
+                var result = queryService.diffImage(left.get(), right.get());
                 if (result.diffImage() == null) {
                     work.status(422).json(new ErrorResponse(result.note()));
                     return;

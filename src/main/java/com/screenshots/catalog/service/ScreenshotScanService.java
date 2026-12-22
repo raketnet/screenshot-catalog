@@ -7,7 +7,7 @@ import com.screenshots.catalog.model.SwingComponentInfo;
 import com.screenshots.catalog.model.SwingMetadata;
 import com.screenshots.catalog.repository.ScreenshotRepository;
 
-import javax.imageio.ImageIO;
+import com.screenshots.catalog.security.ScreenshotFileAccess;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -84,12 +84,17 @@ public class ScreenshotScanService {
     public static final String ROOT_WINDOW_NAME = "(root)";
 
     private final ScreenshotRepository repository;
-    private final com.screenshots.catalog.security.ScreenshotFileAccess fileAccess;
+    private final ScreenshotFileAccess fileAccess;
     private final ObjectMapper mapper = new ObjectMapper();
 
+    public ScreenshotScanService(ScreenshotRepository repository, ScreenshotFileAccess fileAccess) {
+        this.repository = java.util.Objects.requireNonNull(repository);
+        this.fileAccess = java.util.Objects.requireNonNull(fileAccess);
+    }
+
+    /** Compatibility constructor for existing callers. */
     public ScreenshotScanService(ScreenshotRepository repository, ImageDiffService imageDiffService) {
-        this.repository = repository;
-        this.fileAccess = imageDiffService.fileAccess();
+        this(repository, imageDiffService.fileAccess());
     }
 
     public record ScanResult(

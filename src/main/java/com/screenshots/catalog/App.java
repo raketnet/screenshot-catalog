@@ -35,7 +35,7 @@ public class App {
         var fileAccess = new com.screenshots.catalog.security.ScreenshotFileAccess(config.allowedScanRoots());
         ImageDiffService imageDiffService = new ImageDiffService(fileAccess);
         ThumbnailService thumbnailService = new ThumbnailService(fileAccess);
-        ScreenshotScanService scanService = new ScreenshotScanService(repository, imageDiffService);
+        ScreenshotScanService scanService = new ScreenshotScanService(repository, fileAccess);
         ScreenshotScanCoordinator scanCoordinator = new ScreenshotScanCoordinator(scanService);
         ScreenshotQueryService queryService = new ScreenshotQueryService(repository, imageDiffService);
         ScanPathValidator scanPathValidator = new ScanPathValidator(config.allowedScanRoots());
