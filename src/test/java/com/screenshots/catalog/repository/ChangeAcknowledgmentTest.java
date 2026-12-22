@@ -55,6 +55,21 @@ class ChangeAcknowledgmentTest {
     }
 
     @Test
+    void changedContentInvalidatesPreviousApproval() throws IOException {
+        Screenshot left = repository.findByRelease("1.0").get(0);
+        Screenshot right = repository.findByRelease("2.0").stream()
+                .filter(s -> s.fileName().equals("login.png")).findFirst().orElseThrow();
+        queryService.acknowledge(left.id(), right.id(), ChangeStatus.APPROVED, "reviewed", "alice");
+        Path root = Path.of(right.filePath()).getParent().getParent().getParent().getParent();
+        write(root, "Release_2.0/Auth/LoginDialog/login.png", Color.YELLOW);
+        new ScreenshotScanService(repository, new ImageDiffService()).scanRepository(root);
+        assertEquals(ChangeStatus.PENDING, queryService.reviewStatus(left.id(), right.id()).status());
+        assertTrue(repository.findAllAcknowledgmentsByPairKey().isEmpty());
+        queryService.acknowledge(left.id(), right.id(), ChangeStatus.APPROVED, "reviewed again", "alice");
+        assertEquals(ChangeStatus.APPROVED, queryService.reviewStatus(left.id(), right.id()).status());
+    }
+
+    @Test
     void unacknowledgedPairDefaultsToPending() {
         var status = queryService.reviewStatus(1L, 2L);
         assertEquals(ChangeStatus.PENDING, status.status());

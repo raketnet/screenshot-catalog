@@ -660,42 +660,44 @@ public class ScreenshotRepository {
     /* Change acknowledgments (approve/reject review workflow)              */
     /* ------------------------------------------------------------------ */
 
-    /** Get-or-create + update, since there's no DB-level unique constraint to MERGE against (see V4 migration comment). */
+    /** Atomically records a decision against the currently indexed content hashes. */
     public ChangeAcknowledgment upsertAcknowledgment(Long leftId, Long rightId, ChangeStatus status, String note, String acknowledgedBy) {
-        try (Connection c = dataSource.getConnection()) {
-            Long existingId = findAcknowledgmentRowId(c, leftId, rightId);
-            if (existingId == null) {
-                try (PreparedStatement ps = c.prepareStatement(
-                        "INSERT INTO change_acknowledgments (left_id, right_id, status, note, acknowledged_by, acknowledged_at) " +
-                        "VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)")) {
-                    setNullableLong(ps, 1, leftId);
-                    setNullableLong(ps, 2, rightId);
-                    ps.setString(3, status.name());
-                    ps.setString(4, note);
-                    ps.setString(5, acknowledgedBy);
-                    ps.executeUpdate();
-                }
-            } else {
-                try (PreparedStatement ps = c.prepareStatement(
-                        "UPDATE change_acknowledgments SET status = ?, note = ?, acknowledged_by = ?, acknowledged_at = CURRENT_TIMESTAMP WHERE id = ?")) {
-                    ps.setString(1, status.name());
-                    ps.setString(2, note);
-                    ps.setString(3, acknowledgedBy);
-                    ps.setLong(4, existingId);
-                    ps.executeUpdate();
-                }
-            }
+        if (leftId == null && rightId == null) throw new IllegalArgumentException("At least one screenshot is required");
+        String sql = """
+                MERGE INTO change_acknowledgments
+                    (pair_key, left_id, right_id, left_sha256, right_sha256, status, note, acknowledged_by, acknowledged_at)
+                KEY (pair_key)
+                VALUES (?, ?, ?, (SELECT sha256 FROM screenshots WHERE id = ?),
+                    (SELECT sha256 FROM screenshots WHERE id = ?), ?, ?, ?, CURRENT_TIMESTAMP)
+                """;
+        try (Connection c = dataSource.getConnection();
+             PreparedStatement ps = c.prepareStatement(sql)) {
+            ps.setString(1, pairKey(leftId, rightId));
+            setNullableLong(ps, 2, leftId);
+            setNullableLong(ps, 3, rightId);
+            setNullableLong(ps, 4, leftId);
+            setNullableLong(ps, 5, rightId);
+            ps.setString(6, status.name());
+            ps.setString(7, note);
+            ps.setString(8, acknowledgedBy);
+            ps.executeUpdate();
         } catch (SQLException e) {
             throw new RuntimeException("Failed to upsert acknowledgment for (" + leftId + "," + rightId + ")", e);
         }
-        return findAcknowledgment(leftId, rightId).orElseThrow();
+        return findAcknowledgment(leftId, rightId).orElse(ChangeAcknowledgment.pending(leftId, rightId));
     }
+
+    private static final String CURRENT_REVIEW = """
+            (left_id IS NULL OR left_sha256 = (SELECT sha256 FROM screenshots WHERE id = left_id))
+            AND (right_id IS NULL OR right_sha256 = (SELECT sha256 FROM screenshots WHERE id = right_id))
+            """;
 
     public Optional<ChangeAcknowledgment> findAcknowledgment(Long leftId, Long rightId) {
         StringBuilder sql = new StringBuilder(
                 "SELECT left_id, right_id, status, note, acknowledged_by, acknowledged_at FROM change_acknowledgments WHERE ");
         List<Object> params = new ArrayList<>();
         appendPairMatch(sql, params, leftId, rightId);
+        sql.append(" AND ").append(CURRENT_REVIEW);
 
         try (Connection c = dataSource.getConnection();
              PreparedStatement ps = c.prepareStatement(sql.toString())) {
@@ -716,7 +718,7 @@ public class ScreenshotRepository {
      */
     public Map<String, ChangeAcknowledgment> findAllAcknowledgmentsByPairKey() {
         Map<String, ChangeAcknowledgment> out = new HashMap<>();
-        String sql = "SELECT left_id, right_id, status, note, acknowledged_by, acknowledged_at FROM change_acknowledgments";
+        String sql = "SELECT left_id, right_id, status, note, acknowledged_by, acknowledged_at FROM change_acknowledgments WHERE " + CURRENT_REVIEW;
         try (Connection c = dataSource.getConnection();
              PreparedStatement ps = c.prepareStatement(sql);
              ResultSet rs = ps.executeQuery()) {
@@ -732,18 +734,6 @@ public class ScreenshotRepository {
 
     public static String pairKey(Long leftId, Long rightId) {
         return (leftId == null ? "null" : leftId) + ":" + (rightId == null ? "null" : rightId);
-    }
-
-    private Long findAcknowledgmentRowId(Connection c, Long leftId, Long rightId) throws SQLException {
-        StringBuilder sql = new StringBuilder("SELECT id FROM change_acknowledgments WHERE ");
-        List<Object> params = new ArrayList<>();
-        appendPairMatch(sql, params, leftId, rightId);
-        try (PreparedStatement ps = c.prepareStatement(sql.toString())) {
-            bindParams(ps, params);
-            try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? rs.getLong(1) : null;
-            }
-        }
     }
 
     private void appendPairMatch(StringBuilder sql, List<Object> params, Long leftId, Long rightId) {

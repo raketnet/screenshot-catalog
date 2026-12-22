@@ -323,6 +323,8 @@ What's actually enforced, and why each exists:
 
 ## Design notes
 
+- Review decisions are bound to the indexed SHA-256 hashes of both screenshots (or the existing side for NEW/REMOVED). A rescan changing either hash makes the decision PENDING until reviewed again. V5 retains the latest legacy row per pair, but legacy decisions without recorded hashes require re-review. Review writes use a unique pair key and atomic H2 MERGE. This protects indexed revisions, not unscanned file changes or stale browser views; rescan before reviewing updated files.
+
 - Rescan cleanup is limited to the scanned root and visited windows. An observed file that fails import retains its existing index entry; cleanup only removes files confirmed absent. A removed JSON sidecar clears its indexed Swing metadata, while unreadable or malformed sidecars retain the last successful metadata. Multiple roots are not yet isolated in release identity; use one logical dataset per catalog for unambiguous comparisons.
 
 - **Images directly in a component folder get a synthetic `(root)` window,
