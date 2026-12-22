@@ -323,6 +323,8 @@ What's actually enforced, and why each exists:
 
 ## Design notes
 
+- One canonical repository root per H2 database (V6). A legacy database adopts its root on the first scan only if all existing indexed paths fall inside it. Another root is rejected; use a separate `SCREENSHOT_DB_URL` for another dataset or when moving a dataset. After a completed traversal, missing screenshot files are pruned even when an entire window or release directory disappeared. Empty hierarchy entries are retained intentionally; screenshot bytes on disk are never deleted. Avoid scanning temporarily disconnected or incompletely mounted datasets.
+
 - Each screenshot import and final cleanup batch runs in its own JDBC transaction using the existing scan connection. Failed imports roll back screenshot and metadata updates together. Successfully committed files remain visible during a scan; the entire dataset is not a single atomic snapshot. Scans have a unique ID, returned in the `X-Scan-Id` response header and progress JSON. Synchronous requests wait for their own scan result rather than the mutable latest status.
 
 - Review decisions are bound to the indexed SHA-256 hashes of both screenshots (or the existing side for NEW/REMOVED). A rescan changing either hash makes the decision PENDING until reviewed again. V5 retains the latest legacy row per pair, but legacy decisions without recorded hashes require re-review. Review writes use a unique pair key and atomic H2 MERGE. This protects indexed revisions, not unscanned file changes or stale browser views; rescan before reviewing updated files.

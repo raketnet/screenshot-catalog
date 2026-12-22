@@ -75,6 +75,24 @@ class ScreenshotRepositoryTest {
     }
 
     @Test
+    void rejectsAnotherDatasetWithoutChangingExistingCatalog() throws IOException {
+        Path other = Files.createTempDirectory("other-catalog");
+        buildFixture(other);
+        assertThrows(IllegalArgumentException.class, () -> scanService.scanRepository(other));
+        assertEquals(3, repository.findByRelease("24.1").size());
+    }
+
+    @Test
+    void rescanPrunesImagesFromDeletedRelease() throws IOException {
+        Path release = repoRoot.resolve("Release_24.2");
+        try (var paths = Files.walk(release)) {
+            for (Path path : paths.sorted(java.util.Comparator.reverseOrder()).toList()) Files.delete(path);
+        }
+        assertEquals(2, scanService.scanRepository(repoRoot).removedMissing());
+        assertTrue(repository.findByRelease("24.2").isEmpty());
+    }
+
+    @Test
     void scanPopulatesReleasesComponentsAndWindows() {
         assertEquals(List.of("24.1", "24.2"), queryService.releases());
         assertEquals(List.of("Auth"), queryService.components("24.1"));

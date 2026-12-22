@@ -102,6 +102,54 @@ public class ScreenshotRepository {
             }
         }
 
+        /** Bind this database to one canonical dataset. Validate existing legacy rows before adoption. */
+        public void bindDataset(java.nio.file.Path root) throws SQLException {
+            String canonical = root.toString();
+            try (PreparedStatement ps = connection.prepareStatement("SELECT root_path FROM catalog_dataset WHERE id = 1");
+                 ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    if (!java.nio.file.Path.of(rs.getString(1)).equals(root)) {
+                        throw new IllegalArgumentException("Catalog belongs to another dataset; use a separate database");
+                    }
+                    return;
+                }
+            }
+            try (PreparedStatement ps = connection.prepareStatement("SELECT file_path FROM screenshots");
+                 ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    if (!java.nio.file.Path.of(rs.getString(1)).toAbsolutePath().normalize().startsWith(root)) {
+                        throw new IllegalArgumentException("Existing catalog contains files outside this dataset; use a separate database");
+                    }
+                }
+            }
+            try (PreparedStatement ps = connection.prepareStatement("INSERT INTO catalog_dataset (id, root_path) VALUES (1, ?)")) {
+                ps.setString(1, canonical);
+                ps.executeUpdate();
+            }
+        }
+
+        /** Remove entries confirmed absent from the bound dataset after a completed traversal. */
+        public int pruneDataset(java.nio.file.Path root, Set<String> observed) throws SQLException {
+            List<Long> missing = new ArrayList<>();
+            try (PreparedStatement ps = connection.prepareStatement("SELECT id, file_path FROM screenshots");
+                 ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    String stored = rs.getString("file_path");
+                    java.nio.file.Path path = java.nio.file.Path.of(stored).toAbsolutePath().normalize();
+                    if (path.startsWith(root) && !observed.contains(stored)
+                            && java.nio.file.Files.notExists(path, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+                        missing.add(rs.getLong("id"));
+                    }
+                }
+            }
+            try (PreparedStatement ps = connection.prepareStatement("DELETE FROM screenshots WHERE id = ?")) {
+                for (long id : missing) { ps.setLong(1, id); ps.addBatch(); }
+                ps.executeBatch();
+            }
+            // Keep empty hierarchy entries: an empty folder is valid metadata.
+            return missing.size();
+        }
+
         public long getOrCreateRelease(String name) {
             try {
                 return ScreenshotRepository.this.getOrCreateRelease(connection, name);

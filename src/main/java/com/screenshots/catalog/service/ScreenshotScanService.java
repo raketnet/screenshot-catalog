@@ -112,6 +112,7 @@ public class ScreenshotScanService {
             throw new IllegalArgumentException("Not a directory: " + repositoryRoot);
         }
 
+        final Path canonicalRoot = repositoryRoot.toRealPath();
         long startedAt = System.currentTimeMillis();
         log("Scan started: " + repositoryRoot);
         if (progress != null) progress.onStarted(repositoryRoot.toString());
@@ -119,7 +120,14 @@ public class ScreenshotScanService {
         ScanState state = new ScanState();
 
         try (ScreenshotRepository.ScanSession session = repository.openScanSession()) {
-            try (Stream<Path> releaseEntries = Files.list(repositoryRoot)) {
+            try {
+                session.atomic(() -> { session.bindDataset(canonicalRoot); return null; });
+            } catch (IllegalArgumentException e) {
+                throw e;
+            } catch (Exception e) {
+                throw new IOException("Could not bind dataset", e);
+            }
+            try (Stream<Path> releaseEntries = Files.list(canonicalRoot)) {
                 for (Path releaseDir : realDirectories(releaseEntries, "release", state.warnings)) {
                     String releaseName = stripReleasePrefix(releaseDir.getFileName().toString());
                     log("Release '" + releaseName + "'");
@@ -189,8 +197,7 @@ public class ScreenshotScanService {
 
             int removedMissing;
             try {
-                removedMissing = session.atomic(() -> session.deleteScreenshotsInWindowsNotIn(
-                        state.visitedWindowIds, state.scannedFilePaths, repositoryRoot.toAbsolutePath().normalize()));
+                removedMissing = session.atomic(() -> session.pruneDataset(canonicalRoot, state.scannedFilePaths));
             } catch (Exception e) {
                 throw new IOException("Scan cleanup failed", e);
             }
