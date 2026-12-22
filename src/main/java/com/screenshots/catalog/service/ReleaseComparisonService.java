@@ -7,7 +7,6 @@ import com.screenshots.catalog.model.ChangeAcknowledgment;
 import com.screenshots.catalog.model.ChangeStatus;
 import com.screenshots.catalog.model.Screenshot;
 import com.screenshots.catalog.repository.ScreenshotRepository;
-import java.nio.file.Path;
 import java.time.LocalDateTime;
 import java.util.*;
 
@@ -118,7 +117,7 @@ final class ReleaseComparisonService {
         Screenshot from = fromByKey.get(key);
         Screenshot to = toByKey.get(key);
         try {
-            var result = imageDiffService.diff(Path.of(from.filePath()), Path.of(to.filePath()));
+            var result = imageDiffService.metrics(from, to);
             return new ScreenshotChange(change.component(), change.windowName(), change.fileName(),
                     change.changeType(), change.fromId(), change.toId(),
                     round(result.pixelDifferencePercentage()), round(result.ssimScore()),

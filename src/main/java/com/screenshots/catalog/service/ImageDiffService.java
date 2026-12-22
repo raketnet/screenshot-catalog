@@ -34,6 +34,58 @@ public class ImageDiffService {
         return fileAccess;
     }
 
+    private static final int METRIC_CACHE_CAPACITY = 4096;
+    private record MetricKey(String leftHash, String rightHash) {}
+    private final java.util.Map<MetricKey, DiffResult> metricsCache =
+            new java.util.LinkedHashMap<>(16, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(java.util.Map.Entry<MetricKey, DiffResult> eldest) {
+                    return size() > METRIC_CACHE_CAPACITY;
+                }
+            };
+
+    /**
+     * Cache scalar metrics only, keyed by ordered indexed content hashes.
+     * Validate current bytes before using or populating the cache.
+     */
+    public DiffResult metrics(com.screenshots.catalog.model.Screenshot left,
+                              com.screenshots.catalog.model.Screenshot right) throws IOException {
+        Path leftPath = Path.of(left.filePath());
+        Path rightPath = Path.of(right.filePath());
+        verifyContent(leftPath, left.sha256());
+        verifyContent(rightPath, right.sha256());
+        MetricKey key = new MetricKey(left.sha256(), right.sha256());
+        synchronized (metricsCache) {
+            DiffResult cached = metricsCache.get(key);
+            if (cached != null) return cached;
+        }
+        DiffResult result = diff(leftPath, rightPath);
+        // Reject ordinary concurrent edits before caching. This is not a filesystem snapshot.
+        verifyContent(leftPath, left.sha256());
+        verifyContent(rightPath, right.sha256());
+        DiffResult scalar = new DiffResult(result.dimensionsMatch(), result.pixelDifferencePercentage(),
+                result.pHashDistance(), result.pHashSimilarityPercent(), result.ssimScore(), null, result.note());
+        synchronized (metricsCache) {
+            metricsCache.put(key, scalar);
+        }
+        return scalar;
+    }
+
+    private void verifyContent(Path path, String expectedHash) throws IOException {
+        try {
+            var digest = java.security.MessageDigest.getInstance("SHA-256");
+            try (var input = fileAccess.openImage(path);
+                 var hashed = new java.security.DigestInputStream(input, digest)) {
+                hashed.transferTo(java.io.OutputStream.nullOutputStream());
+            }
+            if (!java.util.HexFormat.of().formatHex(digest.digest()).equalsIgnoreCase(expectedHash)) {
+                throw new IOException("Image has changed since indexing; rescan the dataset");
+            }
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 unavailable", e);
+        }
+    }
+
     private static final int CHANGE_THRESHOLD = 30; // per-pixel |dR|+|dG|+|dB| to count as "changed"
 
     public record DiffResult(

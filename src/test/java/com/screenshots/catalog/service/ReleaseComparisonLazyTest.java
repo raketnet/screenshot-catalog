@@ -4,7 +4,6 @@ import com.screenshots.catalog.db.DatabaseConfig;
 import com.screenshots.catalog.model.ChangeStatus;
 import com.screenshots.catalog.repository.ScreenshotRepository;
 import org.junit.jupiter.api.Test;
-import java.nio.file.Path;
 import java.time.LocalDateTime;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -18,7 +17,7 @@ class ReleaseComparisonLazyTest {
         var calls = new AtomicInteger();
         var diff = new ImageDiffService() {
             @Override
-            public DiffResult diff(Path left, Path right) {
+            public DiffResult metrics(com.screenshots.catalog.model.Screenshot left, com.screenshots.catalog.model.Screenshot right) {
                 calls.incrementAndGet();
                 return new DiffResult(true, 12.0, 0, 100.0, 0.9, null, null);
             }

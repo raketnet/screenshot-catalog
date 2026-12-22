@@ -73,7 +73,7 @@ public class ScreenshotQueryService {
     }
 
     public DiffSummary diff(Screenshot left, Screenshot right) throws IOException {
-        var result = diffImage(left, right);
+        var result = imageDiffService.metrics(left, right);
         ChangeAcknowledgment ack = repository.findAcknowledgment(left.id(), right.id())
                 .orElse(ChangeAcknowledgment.pending(left.id(), right.id()));
         return new DiffSummary(
