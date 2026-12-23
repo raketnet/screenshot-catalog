@@ -417,28 +417,37 @@ public class ScreenshotRepository {
         return searches.searchPaged(f, exact, limit, offset);
     }
 
-    /** Exact duplicates: screenshots in a release sharing the same SHA-256, grouped. */
+    /** Exact duplicates within one release, fetched in one query. */
     public List<List<Screenshot>> findExactDuplicates(String release) {
-        String sql = "SELECT s.sha256 FROM screenshots s " +
+        String sql = "WITH duplicate_hashes AS (SELECT s.sha256 FROM screenshots s " +
                 "JOIN windows w ON s.window_id = w.id JOIN components c ON w.component_id = c.id " +
                 "JOIN releases r ON c.release_id = r.id WHERE r.name = ? " +
-                "GROUP BY s.sha256 HAVING COUNT(*) > 1";
-        List<String> dupHashes = queryStringsWithParam(sql, release);
-        List<List<Screenshot>> groups = new ArrayList<>();
-        for (String hash : dupHashes) {
-            groups.add(queryScreenshots(SELECT_SCREENSHOT_JOIN + " WHERE r.name = ? AND s.sha256 = ? ORDER BY s.file_path",
-                    release, hash));
+                "GROUP BY s.sha256 HAVING COUNT(*) > 1) " +
+                SELECT_SCREENSHOT_JOIN +
+                " JOIN duplicate_hashes d ON d.sha256 = s.sha256 WHERE r.name = ? ORDER BY s.sha256, s.file_path";
+        Map<String, List<Screenshot>> groups = new java.util.LinkedHashMap<>();
+        for (Screenshot shot : queryScreenshots(sql, release, release)) {
+            groups.computeIfAbsent(shot.sha256(), ignored -> new ArrayList<>()).add(shot);
         }
-        return groups;
+        return new ArrayList<>(groups.values());
     }
 
-    /** Near-duplicates by perceptual hash within a Hamming distance threshold, for one screenshot. */
+    /** Stream candidates rather than materializing every screenshot before filtering. */
     public List<Screenshot> findSimilarByPHash(long screenshotId, long pHash, int maxHammingDistance) {
-        // H2 has no BIT_COUNT for BIGINT XOR out of the box in all versions; do the Hamming filter in Java.
-        List<Screenshot> all = queryScreenshots(SELECT_SCREENSHOT_JOIN + " WHERE s.id <> ?", screenshotId);
+        String sql = SELECT_SCREENSHOT_JOIN + " WHERE s.id <> ? ORDER BY s.id";
         List<Screenshot> out = new ArrayList<>();
-        for (Screenshot s : all) {
-            if (Long.bitCount(s.pHash() ^ pHash) <= maxHammingDistance) out.add(s);
+        try (Connection c = dataSource.getConnection();
+             PreparedStatement ps = c.prepareStatement(sql)) {
+            ps.setLong(1, screenshotId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    if (Long.bitCount(rs.getLong("phash") ^ pHash) <= maxHammingDistance) {
+                        out.add(mapRow(rs));
+                    }
+                }
+            }
+        } catch (SQLException e) {
+            throw new RuntimeException(e);
         }
         return out;
     }
