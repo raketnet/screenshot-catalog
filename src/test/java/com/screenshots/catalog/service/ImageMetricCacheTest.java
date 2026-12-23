@@ -28,7 +28,7 @@ class ImageMetricCacheTest {
         var calls = new AtomicInteger();
         var service = new ImageDiffService() {
             @Override
-            public DiffResult diff(Path a, Path b) {
+            protected DiffResult computeMetrics(Path a, Path b) {
                 calls.incrementAndGet();
                 return new DiffResult(true, 12.0, 0, 100.0, 0.9,
                         new java.awt.image.BufferedImage(1, 1, 2), null);

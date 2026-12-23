@@ -61,7 +61,8 @@ public final class ImageController {
                     return;
                 }
                 ByteArrayOutputStream buffer = new ByteArrayOutputStream();
-                ImageIO.write(result.diffImage(), "png", buffer);
+                try { ImageIO.write(result.diffImage(), "png", buffer); }
+                finally { result.diffImage().flush(); }
                 work.contentType("image/png");
                 work.result(buffer.toByteArray());
             } catch (IOException e) {

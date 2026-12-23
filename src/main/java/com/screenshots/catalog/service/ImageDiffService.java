@@ -59,7 +59,7 @@ public class ImageDiffService {
             DiffResult cached = metricsCache.get(key);
             if (cached != null) return cached;
         }
-        DiffResult result = diff(leftPath, rightPath);
+        DiffResult result = computeMetrics(leftPath, rightPath);
         // Reject ordinary concurrent edits before caching. This is not a filesystem snapshot.
         verifyContent(leftPath, left.sha256());
         verifyContent(rightPath, right.sha256());
@@ -100,11 +100,29 @@ public class ImageDiffService {
     }
 
     public DiffResult diff(Path leftPath, Path rightPath) throws IOException {
+        return analyze(leftPath, rightPath, true);
+    }
+
+    protected DiffResult computeMetrics(Path leftPath, Path rightPath) throws IOException {
+        return analyze(leftPath, rightPath, false);
+    }
+
+    private DiffResult analyze(Path leftPath, Path rightPath, boolean render) throws IOException {
         BufferedImage left = fileAccess.readImage(leftPath);
-        BufferedImage right = fileAccess.readImage(rightPath);
+        BufferedImage right = null;
+        try {
+            right = fileAccess.readImage(rightPath);
+            return analyzeImages(left, right, render);
+        } finally {
+            if (left != null) left.flush();
+            if (right != null) right.flush();
+        }
+    }
+
+    private DiffResult analyzeImages(BufferedImage left, BufferedImage right, boolean render) throws IOException {
 
         if (left == null || right == null) {
-            throw new IOException("Could not decode one of the images (%s / %s)".formatted(leftPath, rightPath));
+            throw new IOException("Could not decode one of the images");
         }
 
         long leftHash = PerceptualHash.compute(left);
@@ -123,7 +141,7 @@ public class ImageDiffService {
 
         int width = left.getWidth();
         int height = left.getHeight();
-        BufferedImage diffImage = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
+        BufferedImage diffImage = render ? new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB) : null;
         long changedPixels = 0;
 
         for (int y = 0; y < height; y++) {
@@ -137,8 +155,8 @@ public class ImageDiffService {
 
                 if (dr + dg + db > CHANGE_THRESHOLD) {
                     changedPixels++;
-                    diffImage.setRGB(x, y, 0xFFFF00FF); // magenta highlight
-                } else {
+                    if (render) diffImage.setRGB(x, y, 0xFFFF00FF); // magenta highlight
+                } else if (render) {
                     int gray = (((a >> 16) & 0xFF) + ((a >> 8) & 0xFF) + (a & 0xFF)) / 3;
                     int dimmed = gray / 3;
                     diffImage.setRGB(x, y, 0xFF000000 | (dimmed << 16) | (dimmed << 8) | dimmed);

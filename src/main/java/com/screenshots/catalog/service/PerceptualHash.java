@@ -28,7 +28,10 @@ public final class PerceptualHash {
 
     /** @return a 64-ish bit hash packed into a long (top bits unused beyond HASH_BITS) */
     public static long compute(BufferedImage image) {
-        double[][] gray = toGrayscale(resize(image, SAMPLE_SIZE, SAMPLE_SIZE));
+        BufferedImage sample = resize(image, SAMPLE_SIZE, SAMPLE_SIZE);
+        double[][] gray;
+        try { gray = toGrayscale(sample); }
+        finally { sample.flush(); }
         double[][] dct = dct2D(gray);
 
         double[] lowFreq = new double[HASH_BITS];
@@ -61,7 +64,9 @@ public final class PerceptualHash {
     private static BufferedImage resize(BufferedImage src, int w, int h) {
         Image scaled = src.getScaledInstance(w, h, Image.SCALE_SMOOTH);
         BufferedImage out = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
-        out.getGraphics().drawImage(scaled, 0, 0, null);
+        var graphics = out.createGraphics();
+        try { graphics.drawImage(scaled, 0, 0, null); }
+        finally { graphics.dispose(); scaled.flush(); }
         return out;
     }
 

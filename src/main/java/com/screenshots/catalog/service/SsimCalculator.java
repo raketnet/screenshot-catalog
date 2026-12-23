@@ -1,6 +1,5 @@
 package com.screenshots.catalog.service;
 
-import java.awt.Color;
 import java.awt.Image;
 import java.awt.image.BufferedImage;
 
@@ -37,8 +36,7 @@ public final class SsimCalculator {
                 ? right
                 : resize(right, left.getWidth(), left.getHeight());
 
-        double[][] a = toGrayscale(left);
-        double[][] gb = toGrayscale(b);
+        try {
 
         int width = left.getWidth();
         int height = left.getHeight();
@@ -48,21 +46,24 @@ public final class SsimCalculator {
 
         for (int by = 0; by + BLOCK <= height; by += BLOCK) {
             for (int bx = 0; bx + BLOCK <= width; bx += BLOCK) {
-                total += blockSsim(a, gb, bx, by);
+                total += blockSsim(left, b, bx, by);
                 blocks++;
             }
         }
 
         return blocks == 0 ? 1.0 : total / blocks;
+        } finally {
+            if (b != right) b.flush();
+        }
     }
 
-    private static double blockSsim(double[][] a, double[][] b, int bx, int by) {
+    private static double blockSsim(BufferedImage a, BufferedImage b, int bx, int by) {
         int n = BLOCK * BLOCK;
         double meanA = 0, meanB = 0;
         for (int y = by; y < by + BLOCK; y++) {
             for (int x = bx; x < bx + BLOCK; x++) {
-                meanA += a[y][x];
-                meanB += b[y][x];
+                meanA += gray(a.getRGB(x, y));
+                meanB += gray(b.getRGB(x, y));
             }
         }
         meanA /= n;
@@ -71,8 +72,8 @@ public final class SsimCalculator {
         double varA = 0, varB = 0, covAB = 0;
         for (int y = by; y < by + BLOCK; y++) {
             for (int x = bx; x < bx + BLOCK; x++) {
-                double da = a[y][x] - meanA;
-                double db = b[y][x] - meanB;
+                double da = gray(a.getRGB(x, y)) - meanA;
+                double db = gray(b.getRGB(x, y)) - meanB;
                 varA += da * da;
                 varB += db * db;
                 covAB += da * db;
@@ -90,19 +91,13 @@ public final class SsimCalculator {
     private static BufferedImage resize(BufferedImage src, int w, int h) {
         Image scaled = src.getScaledInstance(w, h, Image.SCALE_SMOOTH);
         BufferedImage out = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
-        out.getGraphics().drawImage(scaled, 0, 0, null);
+        var graphics = out.createGraphics();
+        try { graphics.drawImage(scaled, 0, 0, null); }
+        finally { graphics.dispose(); scaled.flush(); }
         return out;
     }
 
-    private static double[][] toGrayscale(BufferedImage img) {
-        int w = img.getWidth(), h = img.getHeight();
-        double[][] gray = new double[h][w];
-        for (int y = 0; y < h; y++) {
-            for (int x = 0; x < w; x++) {
-                Color c = new Color(img.getRGB(x, y));
-                gray[y][x] = 0.299 * c.getRed() + 0.587 * c.getGreen() + 0.114 * c.getBlue();
-            }
-        }
-        return gray;
+    private static double gray(int rgb) {
+        return 0.299 * ((rgb >>> 16) & 255) + 0.587 * ((rgb >>> 8) & 255) + 0.114 * (rgb & 255);
     }
 }
