@@ -32,7 +32,7 @@ public class App {
         ScreenshotRepository repository = new ScreenshotRepository(db.dataSource());
         var fileAccess = new com.screenshots.catalog.security.ScreenshotFileAccess(config.allowedScanRoots());
         ImageDiffService imageDiffService = new ImageDiffService(fileAccess);
-        ThumbnailService thumbnailService = new ThumbnailService(fileAccess);
+        ThumbnailService thumbnailService = new ThumbnailService(fileAccess, java.nio.file.Path.of("data", "thumbnails"));
         ScreenshotScanService scanService = new ScreenshotScanService(repository, fileAccess);
         ScreenshotScanCoordinator scanCoordinator = new ScreenshotScanCoordinator(scanService);
         ScreenshotQueryService queryService = new ScreenshotQueryService(repository, imageDiffService);

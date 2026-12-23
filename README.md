@@ -409,6 +409,8 @@ What's actually enforced, and why each exists:
 
 ## Performance notes
 
+Thumbnails are generated on demand and cached under `data/thumbnails` (256 MiB budget for managed PNG entries, oldest access first). The directory is disposable and must be writable and trusted; cache failures fall back to in-memory generation. Content is verified against indexed SHA-256 before persistent cache reuse. Use one application instance per working directory; interrupted writes may leave temporary files that can be removed manually.
+
 - **`/api/search?exact=true`** — release/component/window/fileName match
   exactly instead of the default case-insensitive substring `LIKE`. The UI's
   internal lookups (grid view, timeline) always use this, since they already

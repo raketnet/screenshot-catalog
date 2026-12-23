@@ -26,19 +26,25 @@ import java.util.Map;
  */
 public class ThumbnailService {
     private final com.screenshots.catalog.security.ScreenshotFileAccess fileAccess;
+    private final ThumbnailDiskCache diskCache;
 
     public ThumbnailService() {
         this(com.screenshots.catalog.security.ScreenshotFileAccess.standalone());
     }
 
     public ThumbnailService(com.screenshots.catalog.security.ScreenshotFileAccess fileAccess) {
+        this(fileAccess, null);
+    }
+
+    public ThumbnailService(com.screenshots.catalog.security.ScreenshotFileAccess fileAccess, Path cacheDirectory) {
         this.fileAccess = fileAccess;
+        this.diskCache = cacheDirectory == null ? null : new ThumbnailDiskCache(cacheDirectory, 256L * 1024 * 1024);
     }
 
 
     private static final int DEFAULT_MAX_DIMENSION = 480;
     private static final int MAX_ALLOWED_DIMENSION = 800;
-    private static final int CACHE_CAPACITY = 300;
+    private static final int CACHE_CAPACITY = 32;
 
     // Simple bounded LRU: LinkedHashMap in access order, evicting the oldest entry past capacity.
     private final Map<String, byte[]> cache = new LinkedHashMap<>(16, 0.75f, true) {
@@ -62,11 +68,17 @@ public class ThumbnailService {
      */
     public byte[] getThumbnail(Path filePath, String sha256, int maxDimension) throws IOException {
         fileAccess.validateImage(filePath);
+        maxDimension = clampDimension(maxDimension);
         String cacheKey = sha256 + ":" + maxDimension;
+        if (diskCache != null && sha256 != null && sha256.matches("[a-fA-F0-9]{64}")) {
+            verifyContent(filePath, sha256);
+            byte[] stored = diskCache.read(sha256, maxDimension);
+            if (stored != null) return stored;
+        }
 
         synchronized (cache) {
             byte[] cached = cache.get(cacheKey);
-            if (cached != null) return cached;
+            if (cached != null) return cached.clone();
         }
 
         BufferedImage original = fileAccess.readImage(filePath);
@@ -74,12 +86,38 @@ public class ThumbnailService {
             throw new IOException("Could not decode image: " + filePath);
         }
 
-        byte[] thumbnail = encode(resize(original, maxDimension));
+        BufferedImage resized = resize(original, maxDimension);
+        byte[] thumbnail;
+        try {
+            thumbnail = encode(resized);
+        } finally {
+            if (resized != original) resized.flush();
+            original.flush();
+        }
+        if (diskCache != null && sha256 != null && sha256.matches("[a-fA-F0-9]{64}")) {
+            verifyContent(filePath, sha256);
+            diskCache.write(sha256, maxDimension, thumbnail);
+        }
 
         synchronized (cache) {
-            cache.put(cacheKey, thumbnail);
+            cache.put(cacheKey, thumbnail.clone());
         }
         return thumbnail;
+    }
+
+    private void verifyContent(Path path, String expected) throws IOException {
+        try {
+            var digest = java.security.MessageDigest.getInstance("SHA-256");
+            try (var input = fileAccess.openImage(path);
+                 var hashed = new java.security.DigestInputStream(input, digest)) {
+                hashed.transferTo(java.io.OutputStream.nullOutputStream());
+            }
+            if (!java.util.HexFormat.of().formatHex(digest.digest()).equalsIgnoreCase(expected)) {
+                throw new IOException("Image has changed since indexing; rescan the dataset");
+            }
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 unavailable", e);
+        }
     }
 
     private BufferedImage resize(BufferedImage src, int maxDimension) {
