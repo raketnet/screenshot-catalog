@@ -63,7 +63,11 @@ public class ScreenshotScanCoordinator implements AutoCloseable {
         this.scanService = scanService;
     }
 
-    public synchronized StartResult tryStartScan(Path rootPath) {
+    public StartResult tryStartScan(Path rootPath) {
+        return tryStartScan(rootPath, false);
+    }
+
+    public synchronized StartResult tryStartScan(Path rootPath, boolean full) {
         if (executor.isShutdown()) return new StartResult(false, "Scan coordinator is shutting down", null, null);
         if (!running.compareAndSet(false, true)) {
             return new StartResult(false, "A scan is already in progress - check GET /api/scan/status.", null, null);
@@ -110,7 +114,7 @@ public class ScreenshotScanCoordinator implements AutoCloseable {
                                 s.currentRelease(), s.currentComponent(), s.filesScanned(), s.imported(), s.skipped(),
                                 null, e.getMessage()));
                     }
-                });
+                }, full);
             } catch (Exception e) {
                 updateSnapshot(s -> new ProgressSnapshot(Status.FAILED, s.scanId(), s.rootPath(), s.startedAt(), LocalDateTime.now(),
                         s.currentRelease(), s.currentComponent(), s.filesScanned(), s.imported(), s.skipped(),

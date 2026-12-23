@@ -158,6 +158,8 @@ Swagger UI: `http://localhost:7070/swagger-ui.html`
 
 ## How scanning actually runs
 
+Scans are incremental by default: every image is streamed through SHA-256, but matching indexed content reuses dimensions and perceptual hash without decoding the image. Sidecars are processed independently on every scan, including deletion. To force a fresh decode and perceptual hash for all images, call `POST /api/scan?full=true` (optionally with `&sync=true`). File metadata is checked before and after import to detect ordinary concurrent edits; this is not an atomic filesystem snapshot.
+
 **Threading.** This is one Javalin app on Jetty, which handles each HTTP
 request on its own worker thread from a pool - so browsing the catalog in
 one tab while a scan runs (triggered from another tab, curl, or Swagger)

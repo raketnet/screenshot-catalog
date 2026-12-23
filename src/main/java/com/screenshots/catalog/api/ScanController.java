@@ -40,7 +40,8 @@ public final class ScanController {
             // otherwise file identity shifts between scans if the same root is ever typed slightly
             // differently (case, trailing slash, a mount alias), and the rescan cleanup deletes and
             // recreates every single row, every time. See ScanPathValidator's class doc.
-            var startResult = scanCoordinator.tryStartScan(validation.canonicalPath());
+            boolean full = "true".equalsIgnoreCase(ctx.queryParam("full"));
+            var startResult = scanCoordinator.tryStartScan(validation.canonicalPath(), full);
             if (!startResult.started()) {
                 ctx.status(409).json(new ErrorResponse(startResult.reason()));
                 return;

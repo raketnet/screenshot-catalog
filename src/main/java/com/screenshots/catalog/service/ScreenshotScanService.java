@@ -113,6 +113,10 @@ public class ScreenshotScanService {
      *                 this method to return. Safe to pass null for a plain synchronous scan.
      */
     public ScanResult scanRepository(Path repositoryRoot, ScanProgressSink progress) throws IOException {
+        return scanRepository(repositoryRoot, progress, false);
+    }
+
+    public ScanResult scanRepository(Path repositoryRoot, ScanProgressSink progress, boolean full) throws IOException {
         if (!Files.isDirectory(repositoryRoot)) {
             throw new IllegalArgumentException("Not a directory: " + repositoryRoot);
         }
@@ -122,7 +126,7 @@ public class ScreenshotScanService {
         log("Scan started: " + repositoryRoot);
         if (progress != null) progress.onStarted(repositoryRoot.toString());
 
-        ScanState state = new ScanState();
+        ScanState state = new ScanState(full);
 
         try (ScreenshotRepository.ScanSession session = repository.openScanSession()) {
             try {
@@ -228,6 +232,8 @@ public class ScreenshotScanService {
 
     /** Mutable accumulators threaded through one scanRepository() call - kept together so helper methods don't need a long parameter list. */
     private static final class ScanState {
+        final boolean full;
+        ScanState(boolean full) { this.full = full; }
         int scanned = 0, imported = 0, skipped = 0;
         final List<String> warnings = new ArrayList<>();
         final Map<String, Integer> perRelease = new HashMap<>();
@@ -244,15 +250,15 @@ public class ScreenshotScanService {
             state.scanned++;
             state.scannedFilePaths.add(file.toAbsolutePath().normalize().toString());
             try {
-                boolean existedBefore = session.findByFilePath(file.toAbsolutePath().toString()).isPresent();
+                var existing = session.findByFilePath(file.toAbsolutePath().toString());
                 Screenshot s = session.atomic(() -> {
-                    Screenshot imported = importFile(session, windowId, file);
+                    Screenshot imported = importFile(session, windowId, file, existing.orElse(null), state.full);
                     checkInterrupted();
                     return imported;
                 });
                 state.imported++;
                 importedHere++;
-                log("      %s %s".formatted(existedBefore ? "~ updated" : "+ new    ", s.fileName()));
+                log("      %s %s".formatted(existing.isPresent() ? "~ checked" : "+ new    ", s.fileName()));
             } catch (Exception e) {
                 checkInterrupted();
                 state.skipped++;
@@ -272,7 +278,8 @@ public class ScreenshotScanService {
         if (Thread.currentThread().isInterrupted()) throw new java.io.InterruptedIOException("Scan interrupted during shutdown");
     }
 
-    private Screenshot importFile(ScreenshotRepository.ScanSession session, long windowId, Path file) throws IOException, NoSuchAlgorithmException {
+    private Screenshot importFile(ScreenshotRepository.ScanSession session, long windowId, Path file, Screenshot existing, boolean full) throws IOException, NoSuchAlgorithmException {
+        var before = Files.readAttributes(fileAccess.validateImage(file), java.nio.file.attribute.BasicFileAttributes.class);
         var digest = MessageDigest.getInstance("SHA-256");
         long size;
         try (var input = fileAccess.openImage(file);
@@ -281,21 +288,41 @@ public class ScreenshotScanService {
         }
         String sha256 = java.util.HexFormat.of().formatHex(digest.digest());
 
-        BufferedImage image = fileAccess.readImage(file);
+        int width, height;
+        long pHash;
+        if (!full && existing != null && sha256.equals(existing.sha256())) {
+            width = existing.width();
+            height = existing.height();
+            pHash = existing.pHash();
+        } else {
+            BufferedImage image = fileAccess.readImage(file);
         if (image == null) {
             throw new IOException("Could not decode image");
         }
-        long pHash = PerceptualHash.compute(image);
+            try {
+                width = image.getWidth();
+                height = image.getHeight();
+                pHash = PerceptualHash.compute(image);
+            } finally {
+                image.flush();
+            }
+        }
+        var after = Files.readAttributes(fileAccess.validateImage(file), java.nio.file.attribute.BasicFileAttributes.class);
+        if (before.size() != after.size() || size != after.size()
+                || !before.lastModifiedTime().equals(after.lastModifiedTime())
+                || !Objects.equals(before.fileKey(), after.fileKey())) {
+            throw new IOException("Image changed during scan; retry scan");
+        }
 
         String fileName = file.getFileName().toString();
         String variant = extractVariant(fileName);
 
         LocalDateTime capturedAt = LocalDateTime.ofInstant(
-                Files.getLastModifiedTime(file).toInstant(), ZoneId.systemDefault());
+                after.lastModifiedTime().toInstant(), ZoneId.systemDefault());
 
         Screenshot screenshot = session.upsert(new ScreenshotRepository.NewScreenshot(
                 windowId, fileName, file.toAbsolutePath().toString(), variant,
-                image.getWidth(), image.getHeight(), size, sha256, pHash, capturedAt
+                width, height, size, sha256, pHash, capturedAt
         ));
 
         importSidecarIfPresent(session, screenshot, file);
